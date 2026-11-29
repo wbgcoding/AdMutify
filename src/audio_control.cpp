@@ -372,7 +372,10 @@ struct AudioControl::Impl {
 
     std::vector<DeviceRef> EnumDevices(EDataFlow flow, bool& complete) {
         std::vector<DeviceRef> out;
-        if (!enumerator) return out;
+        if (!enumerator) {
+            complete = false;
+            return out;
+        }
         ComPtr<IMMDeviceCollection> coll;
         if (FAILED(enumerator->EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE, &coll))) {
             complete = false;
