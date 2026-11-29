@@ -1252,7 +1252,9 @@ LRESULT CALLBACK FlatButtonProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, 
             break;
         case WM_KEYDOWN:
             if (wParam == VK_RETURN) {
-                SendMessageW(GetParent(h), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(h), BN_CLICKED), reinterpret_cast<LPARAM>(h));
+                // Bit 30 = key was already down: a held Enter must not click again (it would confirm the reset arm).
+                if ((lParam & 0x40000000) == 0)
+                    SendMessageW(GetParent(h), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(h), BN_CLICKED), reinterpret_cast<LPARAM>(h));
                 return 0;
             }
             break;
