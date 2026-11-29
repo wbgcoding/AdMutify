@@ -444,7 +444,9 @@ void InstallCrashHandler() {
         wcscpy_s(g_dumpDir, dir.c_str());
         wcscpy_s(g_flagPath, flag.c_str());
     }
-    g_dumpThread = g_skipCrashThread ? nullptr : CreateThread(nullptr, 0, &DumpThread, nullptr, 0, &g_dumpThreadId);
+    g_dumpThread = (g_skipCrashThread || !g_crashEvent || !g_restoreEvent || !g_doneEvent)
+        ? nullptr
+        : CreateThread(nullptr, 0, &DumpThread, nullptr, 0, &g_dumpThreadId);
     if (!g_dumpThread) Log("crash_thread_failed err=%lu", GetLastError());
     SetUnhandledExceptionFilter(&CrashFilter);
     _set_invalid_parameter_handler(&OnInvalidParameter);
