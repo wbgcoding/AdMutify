@@ -280,6 +280,26 @@ TEST(settings_load_older_read_only_file_is_no_save_error) {
     RemoveSettingsFile();
 }
 
+// The rewrite only touches a file AdMutify fully understands: a key from a later build, a line of the user's own or a
+// file in another encoding (UTF-16 from Notepad) is kept as it is.
+TEST(settings_load_keeps_a_file_it_does_not_fully_understand) {
+    const std::string kept[] = {
+        "version=2\r\nmode=lower\r\nfuture_key=1\r\n",
+        "version=2\r\nmode=lower\r\nsome note without a key\r\n",
+        std::string("\xFF\xFEv\0e\0r\0s\0i\0o\0n\0=\0" "2\0\r\0\n\0", 24),
+    };
+    for (const std::string& text : kept) {
+        RemoveSettingsFile();
+        CHECK(WriteFileAtomic(SettingsPath(), text));
+        LoadResult r = LoadOrCreateSettings();
+        CHECK(!r.saveFailed);
+        std::string after;
+        CHECK(ReadFileUtf8(SettingsPath(), after));
+        CHECK(after == text);
+    }
+    RemoveSettingsFile();
+}
+
 TEST(settings_load_or_create_without_file) {
     RemoveSettingsFile();
     LoadResult r = LoadOrCreateSettings();

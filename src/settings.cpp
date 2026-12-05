@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <shlobj.h>
 
+#include <algorithm>
 #include <atomic>
 #include <charconv>
 #include <cstdio>
@@ -64,6 +65,29 @@ const char* AdMusicCode(AdMusic m) {
 
 // Line breaks would end the value early; a path cannot contain them anyway.
 bool IniSafe(std::wstring_view s) { return s.find_first_of(L"\r\n") == std::wstring_view::npos; }
+
+// True when every line is empty, a comment or a key this build reads. Only such a file is rewritten in the
+// current form at start: a key from a later build, a line of the user's own or another encoding (UTF-16 from
+// Notepad reads as one line with NUL bytes) would be lost by the rewrite.
+bool OnlyKnownLines(std::string_view text) {
+    static constexpr std::string_view kKeys[] = {"version", "enabled", "mode", "lower_percent", "hide_tray", "language",
+                                                 "dark_menus", "media", "media_percent", "ad_music", "ad_music_path",
+                                                 "ad_music_volume", "trace", "spotify_plan"};
+    if (text.find('\0') != std::string_view::npos) return false;
+    if (text.size() >= 3 && text.substr(0, 3) == "\xEF\xBB\xBF") text.remove_prefix(3);
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string_view::npos) end = text.size();
+        std::string_view line = Trim(text.substr(pos, end - pos));
+        pos = end + 1;
+        if (line.empty() || line.front() == '#') continue;
+        const size_t eq = line.find('=');
+        if (eq == std::string_view::npos) return false;
+        if (std::find(std::begin(kKeys), std::end(kKeys), Trim(line.substr(0, eq))) == std::end(kKeys)) return false;
+    }
+    return true;
+}
 }  // namespace
 
 const char* PlanCode(SpotifyPlan plan) {
@@ -391,7 +415,7 @@ LoadResult LoadOrCreateSettings() {
     if (!ParseSettings(text, r.settings)) {
         r.newerVersion = true;
         g_newerVersionSeen = true;
-    } else if (text != FormatSettings(r.settings)) {
+    } else if (OnlyKnownLines(text) && text != FormatSettings(r.settings)) {
         // A file from an older build (no comments, a missing key) or with a hand-edited value that did not read is
         // written again in the current form, so it always lists and explains every key with the values in use. The
         // values read are in use either way, so a file that cannot be written (read-only) is no error to report.
