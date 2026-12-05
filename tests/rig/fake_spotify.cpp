@@ -1,9 +1,12 @@
 // Test stand-in for the Spotify desktop app: a window of class Chrome_WidgetWin_1 whose title follows a script,
 // optionally with a quiet tone so that a real audio session exists. Built as Spotify.exe.
 //
-// Usage: Spotify.exe [script.txt] [--once] [--tone]
+// Usage: Spotify.exe [script.txt] [--once] [--tone] [--smtc]
 //   Script lines: <duration_ms>|<title>   (# starts a comment). Each title stays for its duration.
 //   --once   play the script one time and keep the last title; default is to loop.
+//   --smtc   publish a Windows media session whose track is the shown title with the marks of a Spotify ad (no
+//            album, no track number, no skip); the plain idle titles "Spotify Free" and "Spotify Premium" show as
+//            a paused session without a track.
 //   WM_COPYDATA: dwData 1 = set title (UTF-16 text), dwData 2 = quit.
 //   WM_APPCOMMAND APPCOMMAND_MEDIA_PLAY_PAUSE toggles pause: paused shows the title "Spotify Free" and the tone
 //   keeps its audio session but writes silence; playing again restores the scripted title and the tone.
@@ -13,6 +16,9 @@
 #include <mmdeviceapi.h>
 #include <shellapi.h>
 #include <wrl/client.h>
+#include <systemmediatransportcontrolsinterop.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Media.h>
 
 #include <atomic>
 #include <cmath>
@@ -41,6 +47,7 @@ bool g_once = false;
 std::wstring g_logPath;
 std::wstring g_scriptTitle;
 std::atomic<bool> g_paused{false};
+winrt::Windows::Media::SystemMediaTransportControls g_smtc{nullptr};
 
 void Log(const char* text) {
     HANDLE h = CreateFileW(g_logPath.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -50,6 +57,43 @@ void Log(const char* text) {
     DWORD written = 0;
     WriteFile(h, line, static_cast<DWORD>(n), &written, nullptr);
     CloseHandle(h);
+}
+
+// Mirrors the shown title into the media session (--smtc only).
+void PublishSession(const std::wstring& title) {
+    if (!g_smtc) return;
+    namespace wm = winrt::Windows::Media;
+    const bool idle = title == L"Spotify Free" || title == L"Spotify Premium";
+    try {
+        auto updater = g_smtc.DisplayUpdater();
+        updater.ClearAll();
+        updater.Type(wm::MediaPlaybackType::Music);
+        if (!idle) updater.MusicProperties().Title(winrt::hstring(title));
+        updater.Update();
+        g_smtc.PlaybackStatus(idle ? wm::MediaPlaybackStatus::Paused : wm::MediaPlaybackStatus::Playing);
+    } catch (const winrt::hresult_error&) {
+    }
+}
+
+void StartSession(HWND hwnd) {
+    namespace wm = winrt::Windows::Media;
+    try {
+        winrt::init_apartment(winrt::apartment_type::single_threaded);
+        auto interop = winrt::get_activation_factory<wm::SystemMediaTransportControls,
+                                                     ISystemMediaTransportControlsInterop>();
+        wm::SystemMediaTransportControls smtc{nullptr};
+        winrt::check_hresult(interop->GetForWindow(hwnd, winrt::guid_of<wm::SystemMediaTransportControls>(),
+                                                   winrt::put_abi(smtc)));
+        smtc.IsEnabled(true);
+        smtc.IsPlayEnabled(true);
+        smtc.IsPauseEnabled(true);
+        smtc.IsNextEnabled(false);
+        smtc.IsPreviousEnabled(false);
+        g_smtc = smtc;
+        Log("smtc on");
+    } catch (const winrt::hresult_error&) {
+        Log("smtc failed");
+    }
 }
 
 std::wstring Widen(const std::string& s) {
@@ -88,7 +132,11 @@ bool LoadScript(const wchar_t* path) {
 }
 
 // The window shows the scripted title while playing and the plain idle title while paused.
-void ShowTitle(HWND hwnd) { SetWindowTextW(hwnd, g_paused ? L"Spotify Free" : g_scriptTitle.c_str()); }
+void ShowTitle(HWND hwnd) {
+    const std::wstring shown = g_paused ? L"Spotify Free" : g_scriptTitle;
+    SetWindowTextW(hwnd, shown.c_str());
+    PublishSession(shown);
+}
 
 void ShowStep(HWND hwnd) {
     const Step& s = g_steps[g_index];
@@ -227,12 +275,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
     std::wstring script;
     bool tone = false;
+    bool smtc = false;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     for (int i = 1; argv && i < argc; ++i) {
         std::wstring a = argv[i];
         if (a == L"--once") g_once = true;
         else if (a == L"--tone") tone = true;
+        else if (a == L"--smtc") smtc = true;
         else if (script.empty()) script = a;
     }
     if (argv) LocalFree(argv);
@@ -252,7 +302,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
                                 nullptr, nullptr, inst, nullptr);
     if (!hwnd) return 1;
     g_scriptTitle = g_steps[0].title;
+    if (smtc) StartSession(hwnd);
     if (scripted) ShowStep(hwnd);
+    else PublishSession(g_scriptTitle);
     Log("started");
 
     Tone player;
@@ -264,5 +316,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         DispatchMessageW(&msg);
     }
     if (tone) player.Stop();
+    g_smtc = nullptr;
     return 0;
 }
