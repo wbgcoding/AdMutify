@@ -8,6 +8,11 @@ enum class Mode { Mute, Lower, Music };
 enum class MediaMode { Off, Lower, Mute, Pause };
 // Source of the own music: one file (looped), a folder shuffled or in name order.
 enum class AdMusic { File, Shuffle, Order };
+// The Spotify account plan as Spotify's window title last showed it (see spotify_plan.h).
+enum class SpotifyPlan { Unknown, Free, Premium };
+// ini code of a plan ("unknown", "free", "premium") and the reverse; unknown text gives Unknown.
+const char* PlanCode(SpotifyPlan plan);
+SpotifyPlan PlanFromCode(std::string_view code);
 enum class Language { System, English, German, Spanish, Portuguese, Italian, Dutch, Polish, Turkish, Japanese, Chinese };
 constexpr int kLanguageCount = 11;
 // Order of the language choice: System, English, then the others alphabetically by their own name.
@@ -33,9 +38,11 @@ struct Settings {
     AdMusic adMusic = AdMusic::Shuffle;
     std::wstring adMusicPath;
     int adMusicVolume = 50;
-    // Hidden key `trace=1`: turns on the troubleshooting trace at start like --trace. Not in the window; only written
-    // when set, and cleared by a reset.
+    // Key `trace=1`: turns on the troubleshooting trace at start like --trace. Not in the window; cleared by a reset.
     bool trace = false;
+    // Detected, not chosen: the app sets it from Spotify's title, and neither the window nor a reset changes it. It
+    // is no field of SettingsDiff or ApplySettingsFields.
+    SpotifyPlan plan = SpotifyPlan::Unknown;
 };
 
 struct LoadResult {

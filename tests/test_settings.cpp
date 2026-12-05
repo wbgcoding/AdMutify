@@ -41,11 +41,28 @@ TEST(settings_roundtrip) {
     CHECK(back.language == Language::English);
 }
 
+TEST(settings_file_comments_every_key) {
+    const std::string text = FormatSettings(Settings{});
+    CHECK(text.rfind("version=2\r\n", 0) == 0);
+    for (const char* key : {"enabled", "mode", "lower_percent", "ad_music", "ad_music_path", "ad_music_volume", "media",
+                            "media_percent", "language", "hide_tray", "dark_menus", "trace", "spotify_plan"}) {
+        const size_t at = text.find(std::string("\r\n") + key + "=");
+        CHECK(at != std::string::npos);
+        if (at == std::string::npos) continue;
+        const size_t lineStart = text.rfind("\r\n", at - 1);
+        CHECK(lineStart != std::string::npos && text.compare(lineStart + 2, 2, "# ") == 0);
+    }
+    // The comments are skipped when the file is read back.
+    Settings back;
+    CHECK(ParseSettings(text, back));
+    CHECK(SettingsDiff(back, Settings{}) == 0);
+}
+
 TEST(settings_trace_key) {
     Settings s;
     CHECK(!s.trace);
-    // Written only when set.
-    CHECK(FormatSettings(s).find("trace") == std::string::npos);
+    // Always written, so the file lists every key.
+    CHECK(FormatSettings(s).find("\r\ntrace=0\r\n") != std::string::npos);
     Settings back;
     back.trace = true;
     CHECK(ParseSettings(FormatSettings(s), back));
@@ -59,7 +76,7 @@ TEST(settings_trace_key) {
     CHECK(ParseSettings("version=1\r\ntrace=yes\r\n", back));
     CHECK(!back.trace);
     // A reset (default settings) clears it.
-    CHECK(FormatSettings(Settings{}).find("trace") == std::string::npos);
+    CHECK(FormatSettings(Settings{}).find("\r\ntrace=0\r\n") != std::string::npos);
     // The merge after a failed read keeps the file's value unless the user changed it.
     Settings fromFile;
     fromFile.trace = true;

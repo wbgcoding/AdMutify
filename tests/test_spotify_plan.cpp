@@ -83,23 +83,29 @@ TEST(premium_ad_watch_reset_starts_over) {
     CHECK(w.Observe(true, L"Zalando"));
 }
 
-TEST(plan_file_round_trip_and_rejects) {
-    CHECK(FormatPlanFile(SpotifyPlan::Premium) == "version=1\nplan=premium\n");
-    CHECK(ParsePlanFile(FormatPlanFile(SpotifyPlan::Premium)) == SpotifyPlan::Premium);
-    CHECK(ParsePlanFile(FormatPlanFile(SpotifyPlan::Free)) == SpotifyPlan::Free);
-    CHECK(ParsePlanFile("version=1\r\nplan=premium\r\n") == SpotifyPlan::Premium);
-    CHECK(ParsePlanFile("plan=premium\n") == SpotifyPlan::Unknown);
-    CHECK(ParsePlanFile("version=2\nplan=premium\n") == SpotifyPlan::Unknown);
-    CHECK(ParsePlanFile("version=1\nplan=gold\n") == SpotifyPlan::Unknown);
-    CHECK(ParsePlanFile("") == SpotifyPlan::Unknown);
+TEST(plan_in_settings_round_trip_and_rejects) {
+    Settings s;
+    CHECK(s.plan == SpotifyPlan::Unknown);
+    CHECK(FormatSettings(s).find("\r\nspotify_plan=unknown\r\n") != std::string::npos);
+    Settings back;
+    for (SpotifyPlan p : {SpotifyPlan::Unknown, SpotifyPlan::Free, SpotifyPlan::Premium}) {
+        s.plan = p;
+        CHECK(ParseSettings(FormatSettings(s), back));
+        CHECK(back.plan == p);
+    }
+    CHECK(ParseSettings("version=2\r\nspotify_plan=premium\r\n", back));
+    CHECK(back.plan == SpotifyPlan::Premium);
+    CHECK(ParseSettings("version=2\r\nspotify_plan=gold\r\n", back));
+    CHECK(back.plan == SpotifyPlan::Unknown);
+    CHECK(ParseSettings("version=2\r\n", back));
+    CHECK(back.plan == SpotifyPlan::Unknown);
 }
 
-TEST(plan_file_save_and_load) {
-    DeleteFileW(PlanPath().c_str());
-    CHECK(LoadSpotifyPlan() == SpotifyPlan::Unknown);
-    CHECK(SaveSpotifyPlan(SpotifyPlan::Premium));
-    CHECK(LoadSpotifyPlan() == SpotifyPlan::Premium);
-    CHECK(SaveSpotifyPlan(SpotifyPlan::Free));
-    CHECK(LoadSpotifyPlan() == SpotifyPlan::Free);
-    DeleteFileW(PlanPath().c_str());
+// The plan is detected, not chosen: comparing or merging settings never touches it.
+TEST(plan_is_no_settings_field) {
+    Settings a;
+    Settings b;
+    b.plan = SpotifyPlan::Premium;
+    CHECK(SettingsDiff(a, b) == 0);
+    CHECK(ApplySettingsFields(a, b, kAllSettingsFields).plan == SpotifyPlan::Unknown);
 }

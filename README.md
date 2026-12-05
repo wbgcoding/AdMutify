@@ -64,30 +64,11 @@ AdMutify does not modify Spotify in any way: no patching, no code injection, no 
 
 Settings are stored in `%APPDATA%\AdMutify` (portable: next to the exe), logs in `%LOCALAPPDATA%\AdMutify\logs` (portable: in `logs` next to the exe). Uninstalling asks whether these should be deleted too.
 
-### settings.ini
-
-Every setting of the window can also be set in `settings.ini` in the settings folder. Exit AdMutify from the tray menu, edit the file, then start AdMutify again. Unknown or invalid values fall back to their defaults, out-of-range numbers are clamped.
-
-| Key | Values | Default |
-|---|---|---|
-| `enabled` | `1` on, `0` off | `1` |
-| `mode` | `mute`, `lower`, `music` (during ads) | `mute` |
-| `lower_percent` | 0 to 90 in steps of 5, volume while an ad is lowered | `20` |
-| `ad_music` | `file`, `shuffle`, `order` (source for `mode=music`) | `shuffle` |
-| `ad_music_path` | file or folder path | empty |
-| `ad_music_volume` | 0 to 100 in steps of 5 | `50` |
-| `media` | `off`, `lower`, `mute`, `pause` (during videos) | `off` |
-| `media_percent` | 0 to 90 in steps of 5, volume while a video lowers Spotify | `20` |
-| `language` | `system`, `en`, `de`, `es`, `pt`, `it`, `nl`, `pl`, `tr`, `ja`, `zh` | `system` |
-| `hide_tray` | `1` = no tray icon when starting with Windows | `0` |
-| `dark_menus` | `1` = tray menu follows dark mode of Windows, `0` = always light | `1` |
-| `trace` | `1` = log window titles for troubleshooting | `0` |
-
-Start with Windows is not in the file: it is the entry in your Windows startup apps, so it also follows the switch in Task Manager.
+All settings can also be changed by hand in `settings.ini` in that folder; a short comment above each line explains its values. Exit AdMutify before editing, the changes apply at the next start.
 
 ## Privacy
 
-AdMutify makes no network connections at all and sends nothing anywhere. It only keeps a small log file and, after a crash, a crash report on your own PC; both are deleted automatically after 30 days. The log only records state changes such as "music" or "ad", never song titles. Titles are only written when you start AdMutify yourself with the `--trace` switch or the hidden `trace=1` line in `settings.ini` for troubleshooting. A crash report can contain file paths of your PC, such as your user folder, and the title of the song playing at that moment, so look at it before you share it.
+AdMutify makes no network connections at all and sends nothing anywhere. It only keeps a small log file and, after a crash, a crash report on your own PC; both are deleted automatically after 30 days. The log only records state changes such as "music" or "ad", never song titles. Titles are only written when you start AdMutify yourself with the `--trace` switch or the `trace=1` line in `settings.ini` for troubleshooting. A crash report can contain file paths of your PC, such as your user folder, and the title of the song playing at that moment, so look at it before you share it.
 
 ## Build from source
 

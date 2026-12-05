@@ -54,8 +54,7 @@ struct App {
     SpotifyWatch watch;
     AdStateMachine machine;
     AdSessionGuard adGuard;
-    // Last plan Spotify's title proved; Premium rests the ad detection.
-    SpotifyPlan plan = SpotifyPlan::Unknown;
+    // The plan itself is settings.plan: the last one Spotify's title proved; Premium rests the ad detection.
     PremiumAdWatch premiumAds;
     bool applied = false;
     Mode appliedMode = Mode::Mute;
@@ -130,7 +129,7 @@ void UpdateTray() {
     } else if (g.pausedByUs) {
         g.status = Str(StrId::StatusMediaPaused);
         icon = TrayIconKind::Muted;
-    } else if (g.plan == SpotifyPlan::Premium) {
+    } else if (g.settings.plan == SpotifyPlan::Premium) {
         g.status = Str(StrId::StatusPremium);
     } else {
         g.status = Str(StrId::StatusActive);
@@ -264,6 +263,14 @@ void HandlePause(AdState state, uint64_t now) {
     if (!mediaActive) g.pauseHandled = false;
 }
 
+// Keeps a newly seen plan and writes it to settings.ini (not while the file is protected).
+void SavePlan(SpotifyPlan plan) {
+    g.settings.plan = plan;
+    if (g.inMemory || SettingsReadFailed()) return;
+    unsigned long err = 0;
+    if (!SaveSettings(g.settings, &err)) Log("plan_save_failed err=%lu", err);
+}
+
 void ReevaluateOnce() {
     uint64_t now = GetTickCount64();
     const std::wstring& windowTitle = g.watch.Title();
@@ -273,10 +280,9 @@ void ReevaluateOnce() {
         g.titleChangedAt = now;
         const SpotifyPlan seen = PlanFromTitle(windowTitle);
         if (seen == SpotifyPlan::Premium) g.premiumAds.Reset();
-        if (seen != SpotifyPlan::Unknown && seen != g.plan) {
-            Log("plan %s -> %s", PlanName(g.plan), PlanName(seen));
-            g.plan = seen;
-            SaveSpotifyPlan(seen);
+        if (seen != SpotifyPlan::Unknown && seen != g.settings.plan) {
+            Log("plan %s -> %s", PlanCode(g.settings.plan), PlanCode(seen));
+            SavePlan(seen);
         }
     }
     const TitleKind titleKind = ClassifyTitle(windowTitle);
@@ -296,20 +302,19 @@ void ReevaluateOnce() {
         KillTimer(g.hwnd, kTimerMediaSettle);
     }
     // Premium is still checked for real ads: ad tracks the media session confirms for a title flip the plan back.
-    if (g.plan == SpotifyPlan::Premium) {
+    if (g.settings.plan == SpotifyPlan::Premium) {
         const bool evidence = track.valid && IsAdTrack(track) && TrackMatchesTitle(track, windowTitle);
         const int before = g.premiumAds.Count();
         const bool plays = g.premiumAds.Observe(evidence, windowTitle);
         if (g.premiumAds.Count() != before) Log("premium_ad_evidence count=%d", g.premiumAds.Count());
         if (plays) {
             Log("plan premium -> free reason=ads");
-            g.plan = SpotifyPlan::Free;
             g.premiumAds.Reset();
-            SaveSpotifyPlan(g.plan);
+            SavePlan(SpotifyPlan::Free);
         }
     }
     // A Premium account plays no ads: whatever looks like one (a dash title, a song-like spot) is a false alarm.
-    kind = KindForPlan(kind, g.plan);
+    kind = KindForPlan(kind, g.settings.plan);
     // Runs after the settle check, so a silent ad never counts as a held verdict.
     // The session is asked only while an ad title is up; a silent player behind it means the ad has ended.
     const bool inAd = g.machine.Current() == AdState::Ad;
@@ -329,7 +334,7 @@ void ReevaluateOnce() {
     // A paused player keeps its session active without sound, so a plain title only means an ad while Spotify is
     // audible. Once in Ad the meter is not asked (our own mute silences it) unless we hold a pause.
     // With Premium a plain title with sound is the moment after pressing play, never an ad.
-    bool audioActive = PlainTitleMayBeAd(g.plan) && kind == TitleKind::IdleOrAd && g.audio.IsSpotifyAudioActive();
+    bool audioActive = PlainTitleMayBeAd(g.settings.plan) && kind == TitleKind::IdleOrAd && g.audio.IsSpotifyAudioActive();
     // A session that just became active may still be silent for the first check; give the probes a fresh budget.
     if (audioActive && !g.lastAudioActive) g.probes = 0;
     g.lastAudioActive = audioActive;
@@ -673,21 +678,28 @@ static void ShowSaveError(HWND owner, unsigned long error, const std::wstring& p
 
 #ifdef ADMUTIFY_REVIEW
 void AppUseInMemorySettings(const Settings& settings) {
+    // The plan stays as detected (or as --premium set it).
+    const SpotifyPlan plan = g.settings.plan;
     g.settings = settings;
+    g.settings.plan = plan;
     g.inMemory = true;
     SetLanguage(settings.language);
 }
 
-void AppSetPremiumForReview(bool premium) { g.plan = premium ? SpotifyPlan::Premium : SpotifyPlan::Unknown; }
+void AppSetPremiumForReview(bool premium) {
+    g.settings.plan = premium ? SpotifyPlan::Premium : SpotifyPlan::Unknown;
+}
 #endif
 
-bool SpotifyPremium() { return g.plan == SpotifyPlan::Premium; }
+bool SpotifyPremium() { return g.settings.plan == SpotifyPlan::Premium; }
 
 namespace {
 
 void ApplyCommit(const Settings& requested, bool replaceAll) {
     Settings old = g.settings;
     Settings s = requested;
+    // The plan is detected, never chosen: a window holding an older copy or a reset must not change it.
+    s.plan = old.plan;
     HWND owner = SettingsWindowHandle() ? SettingsWindowHandle() : g.hwnd;
     unsigned long err = 0;
     bool reported = false;
@@ -700,6 +712,7 @@ void ApplyCommit(const Settings& requested, bool replaceAll) {
         Settings fromFile;
         if (RetrySettingsRead(fromFile, &err)) {
             s = ApplySettingsFields(fromFile, requested, g.lockedChanges);
+            s.plan = old.plan;
             g.lockedChanges = 0;
             merged = true;
             if (SettingsNewerVersion()) {
@@ -838,7 +851,6 @@ int RunApp(HINSTANCE inst, const AppOptions& options) {
 
     LoadResult loaded = LoadOrCreateSettings();
     g.settings = loaded.settings;
-    g.plan = LoadSpotifyPlan();
     StatsLoad();
     SetLanguage(g.settings.language);
     if (g.settings.trace) SetTraceEnabled(true);

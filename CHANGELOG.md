@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows Keep
 
 ### Added
 - AdMutify notices a Spotify Premium account and stops muting ads while it lasts, so nothing is muted by mistake; the reaction to videos keeps working. The status shows "Premium: no ads", and the settings window shows a short note in place of the ad choices, with a "Show settings" button to change them anyway. When the account is back on Spotify Free, ads are muted again. Ads still keep being watched for: when two different ads play although Premium was shown, AdMutify treats the account as Free and mutes them.
-- The README lists every key of `settings.ini`, so all settings can also be set in the file.
+- `settings.ini` explains every setting with a short comment, so all of them can also be changed by hand.
 - After installing, "Start AdMutify" opens the settings window once, so you can see that it runs.
 
 ### Fixed

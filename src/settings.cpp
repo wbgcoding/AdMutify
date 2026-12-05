@@ -66,6 +66,21 @@ const char* AdMusicCode(AdMusic m) {
 bool IniSafe(std::wstring_view s) { return s.find_first_of(L"\r\n") == std::wstring_view::npos; }
 }  // namespace
 
+const char* PlanCode(SpotifyPlan plan) {
+    switch (plan) {
+        case SpotifyPlan::Free: return "free";
+        case SpotifyPlan::Premium: return "premium";
+        case SpotifyPlan::Unknown: break;
+    }
+    return "unknown";
+}
+
+SpotifyPlan PlanFromCode(std::string_view code) {
+    if (code == "free") return SpotifyPlan::Free;
+    if (code == "premium") return SpotifyPlan::Premium;
+    return SpotifyPlan::Unknown;
+}
+
 namespace {
 constexpr const char* kLanguageCodes[kLanguageCount] = {"system", "en", "de", "es", "pt", "it", "nl", "pl", "tr", "ja", "zh"};
 }
@@ -82,25 +97,46 @@ Language LanguageFromCode(std::string_view code) {
 }
 
 std::string FormatSettings(const Settings& s) {
-    char buf[320];
-    std::snprintf(buf, sizeof(buf),
-                  "version=2\r\nenabled=%d\r\nmode=%s\r\nlower_percent=%d\r\nhide_tray=%d\r\nlanguage=%s\r\ndark_menus=%d\r\nmedia=%s\r\nmedia_percent=%d\r\n",
-                  s.enabled ? 1 : 0, s.mode == Mode::Lower ? "lower" : (s.mode == Mode::Music ? "music" : "mute"), s.lowerPercent,
-                  s.hideTray ? 1 : 0,
-                  LanguageCode(s.language),
-                  s.darkMenus ? 1 : 0, s.media == MediaMode::Lower ? "lower"
-                  : (s.media == MediaMode::Mute ? "mute" : (s.media == MediaMode::Pause ? "pause" : "off")),
-                  s.mediaPercent);
-    std::string out = buf;
-    // The path may be long (long paths are allowed), so it is appended outside the fixed buffer.
-    out += "ad_music=";
-    out += AdMusicCode(s.adMusic);
-    out += "\r\nad_music_path=";
-    if (IniSafe(s.adMusicPath)) out += WideToUtf8(s.adMusicPath);
-    out += "\r\nad_music_volume=";
-    out += std::to_string(s.adMusicVolume);
-    out += "\r\n";
-    if (s.trace) out += "trace=1\r\n";
+    // Each key gets a short comment, so the file explains itself to anyone editing it by hand.
+    std::string out;
+    auto key = [&](const char* comment, const char* name, const std::string& value) {
+        out += "\r\n# ";
+        out += comment;
+        out += "\r\n";
+        out += name;
+        out += "=";
+        out += value;
+        out += "\r\n";
+    };
+    out += "version=2\r\n";
+    out += "# AdMutify settings. Exit AdMutify before editing; changes apply at the next start.\r\n";
+    out += "# Invalid values fall back to the default shown in brackets.\r\n";
+    key("AdMutify on (1) or off (0). [1]", "enabled", s.enabled ? "1" : "0");
+    key("During ads: mute, lower, or music (mute and play your own music). [mute]", "mode",
+        s.mode == Mode::Lower ? "lower" : (s.mode == Mode::Music ? "music" : "mute"));
+    key("mode=lower: Spotify volume during ads, 0 to 90 percent in steps of 5. [20]", "lower_percent",
+        std::to_string(s.lowerPercent));
+    key("mode=music: file (one file looped), shuffle or order (all files of a folder). [shuffle]", "ad_music",
+        AdMusicCode(s.adMusic));
+    // The path may be long (long paths are allowed); a line break would end the value early.
+    key("mode=music: path of the music file or folder. [empty]", "ad_music_path",
+        IniSafe(s.adMusicPath) ? WideToUtf8(s.adMusicPath) : std::string());
+    key("mode=music: music volume, 0 to 100 percent in steps of 5. [50]", "ad_music_volume",
+        std::to_string(s.adMusicVolume));
+    key("While another app plays a video: off, lower, mute or pause Spotify. [off]", "media",
+        s.media == MediaMode::Lower ? "lower"
+        : (s.media == MediaMode::Mute ? "mute" : (s.media == MediaMode::Pause ? "pause" : "off")));
+    key("media=lower: Spotify volume during videos, 0 to 90 percent in steps of 5. [20]", "media_percent",
+        std::to_string(s.mediaPercent));
+    key("Language: system, en, de, es, pt, it, nl, pl, tr, ja or zh. [system]", "language", LanguageCode(s.language));
+    key("No tray icon when starting with Windows (1) or icon shown (0). [0]", "hide_tray", s.hideTray ? "1" : "0");
+    key("Tray menu follows the dark mode of Windows (1) or stays light (0). [1]", "dark_menus",
+        s.darkMenus ? "1" : "0");
+    key("Log window titles for troubleshooting (1) or not (0). [0]", "trace", s.trace ? "1" : "0");
+    key("Spotify plan, set by AdMutify from Spotify's title: unknown, free or premium. Premium does not mute ads. "
+        "[unknown]",
+        "spotify_plan", PlanCode(s.plan));
+    out += "\r\n# Start with Windows is not set here: it is the entry in the Windows startup apps.\r\n";
     return out;
 }
 
@@ -166,6 +202,8 @@ bool ParseSettings(std::string_view text, Settings& out) {
             if (ParseInt(val, n)) s.adMusicVolume = ClampVolumePercent(n);
         } else if (key == "trace") {
             if (ParseBool(val, b)) s.trace = b;
+        } else if (key == "spotify_plan") {
+            s.plan = PlanFromCode(val);
         }
     }
     if (newer) {
