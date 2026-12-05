@@ -164,6 +164,44 @@ TEST(stats_file_count_and_persist) {
     DeleteFileW(StatsPath().c_str());
 }
 
+TEST(stats_locked_file_is_read_later_and_merged) {
+    CHECK(WriteFileAtomic(StatsPath(), FormatStats(40)));
+    // A scanner holding the file through every read at start.
+    HANDLE lock = CreateFileW(StatsPath().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(lock != INVALID_HANDLE_VALUE);
+    StatsLoad();
+    StatsCountAdMute();
+    CHECK(StatsAdsMuted() == 1);
+    CloseHandle(lock);
+    // Free again: the stored 40 plus this run's count, and the file catches up at once.
+    CHECK(StatsAdsMuted() == 41);
+    std::string text;
+    CHECK(ReadFileUtf8(StatsPath(), text));
+    CHECK(text == FormatStats(41));
+    StatsCountAdMute();
+    CHECK(StatsAdsMuted() == 42);
+    CHECK(ReadFileUtf8(StatsPath(), text));
+    CHECK(text == FormatStats(42));
+    DeleteFileW(StatsPath().c_str());
+}
+
+TEST(stats_locked_file_that_turns_out_newer_stays) {
+    const std::string newer = "version=3\r\nads_muted=41\r\n";
+    CHECK(WriteFileAtomic(StatsPath(), newer));
+    HANDLE lock = CreateFileW(StatsPath().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(lock != INVALID_HANDLE_VALUE);
+    StatsLoad();
+    StatsCountAdMute();
+    CloseHandle(lock);
+    StatsCountAdMute();
+    CHECK(StatsAdsMuted() == 2);
+    std::string after;
+    CHECK(ReadFileUtf8(StatsPath(), after));
+    CHECK(after == newer);
+    DeleteFileW(StatsPath().c_str());
+    StatsLoad();
+}
+
 TEST(stats_newer_and_garbage_files_stay) {
     const std::string newer = "version=3\r\nads_muted=41\r\nfuture=1\r\n";
     CHECK(WriteFileAtomic(StatsPath(), newer));

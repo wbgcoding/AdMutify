@@ -26,6 +26,8 @@ bool CountsAsNewAdMute(bool adWanted, bool sessionsHeld, bool adAlreadyCounted);
 std::wstring StatsPath();
 // Reads the file; a missing file starts at 0, an unreadable or newer one starts at 0 and is never overwritten,
 // a tampered one starts at 0 and is replaced at the next count, a version 1 file is converted at once.
+// A file still locked after the short retries is read again by the next StatsAdsMuted or StatsCountAdMute, and
+// the counts made meanwhile are added to the stored count.
 void StatsLoad();
 uint64_t StatsAdsMuted();
 // Adds one and saves at once.

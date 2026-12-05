@@ -50,6 +50,11 @@ namespace {
 uint64_t g_adsMuted = 0;
 // The file was newer or unreadable: counting goes on in memory, the file is left alone.
 bool g_keepFile = false;
+// The file stayed locked through every read at start: the count so far is this run's only, and the file is read
+// again (and merged) at the next look at the counter.
+bool g_locked = false;
+
+bool IsLockError(DWORD err) { return err == ERROR_SHARING_VIOLATION || err == ERROR_ACCESS_DENIED; }
 
 // Tamper protection, not security: the source is public, so this only stops casual editing of the counter file.
 // `data` holds the count XOR a mask (no plain number in the file); `check` is a keyed hash of the count.
@@ -151,9 +156,55 @@ bool CountsAsNewAdMute(bool adWanted, bool sessionsHeld, bool adAlreadyCounted) 
 
 std::wstring StatsPath() { return DataDir() + L"\\stats.ini"; }
 
+namespace {
+
+// Takes the file's verdict; `counted` is what this run counted before the file could be read.
+void UseFileText(const std::string& text, uint64_t counted) {
+    uint64_t v = 0;
+    switch (ParseStats(text, v)) {
+        case StatsParse::Ok:
+            g_adsMuted = v + counted;
+            // A file from an older release (plain number), or one that missed this run's counts, is rewritten now.
+            if (text != FormatStats(g_adsMuted)) WriteFileAtomic(StatsPath(), FormatStats(g_adsMuted));
+            break;
+        case StatsParse::Tampered:
+            // Starts over at 0; the file is replaced at the next count.
+            Log("stats_tampered");
+            g_adsMuted = counted;
+            if (counted > 0) WriteFileAtomic(StatsPath(), FormatStats(g_adsMuted));
+            break;
+        case StatsParse::Newer:
+        case StatsParse::Unreadable:
+            g_adsMuted = counted;
+            g_keepFile = true;
+            break;
+    }
+}
+
+// One more read of a file that was locked at start; still locked leaves everything as it is.
+void RetryLockedRead() {
+    if (!g_locked) return;
+    std::string text;
+    if (!ReadFileUtf8(StatsPath(), text)) {
+        const DWORD err = GetLastError();
+        if (IsLockError(err)) return;
+        g_locked = false;
+        // Gone meanwhile: this run's counts start the new file. Any other failure keeps the file untouched.
+        g_keepFile = err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND;
+        if (!g_keepFile && g_adsMuted > 0) WriteFileAtomic(StatsPath(), FormatStats(g_adsMuted));
+        return;
+    }
+    g_locked = false;
+    g_keepFile = false;
+    UseFileText(text, g_adsMuted);
+}
+
+}  // namespace
+
 void StatsLoad() {
     g_adsMuted = 0;
     g_keepFile = false;
+    g_locked = false;
     std::string text;
     bool read = false;
     DWORD err = 0;
@@ -161,34 +212,25 @@ void StatsLoad() {
     for (int attempt = 0; attempt < 5; ++attempt) {
         if ((read = ReadFileUtf8(StatsPath(), text))) break;
         err = GetLastError();
-        if (err != ERROR_SHARING_VIOLATION && err != ERROR_ACCESS_DENIED) break;
+        if (!IsLockError(err)) break;
         Sleep(50);
     }
     if (!read) {
         if (err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND) g_keepFile = true;
+        // Still locked after all tries: read again later instead of losing the stored count for the whole run.
+        if (IsLockError(err)) g_locked = true;
         return;
     }
-    uint64_t v = 0;
-    switch (ParseStats(text, v)) {
-        case StatsParse::Ok:
-            g_adsMuted = v;
-            // A file from an older release (plain number) is rewritten at once in the current format.
-            if (text != FormatStats(v)) WriteFileAtomic(StatsPath(), FormatStats(v));
-            break;
-        case StatsParse::Tampered:
-            // Starts over at 0; the file is replaced at the next count.
-            Log("stats_tampered");
-            break;
-        case StatsParse::Newer:
-        case StatsParse::Unreadable:
-            g_keepFile = true;
-            break;
-    }
+    UseFileText(text, 0);
 }
 
-uint64_t StatsAdsMuted() { return g_adsMuted; }
+uint64_t StatsAdsMuted() {
+    RetryLockedRead();
+    return g_adsMuted;
+}
 
 void StatsCountAdMute() {
+    RetryLockedRead();
     ++g_adsMuted;
     if (!g_keepFile) WriteFileAtomic(StatsPath(), FormatStats(g_adsMuted));
 }
