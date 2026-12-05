@@ -733,6 +733,40 @@ void CommitSettings(const Settings& s, bool replaceAll) {
     busy = false;
 }
 
+namespace {
+
+// Everything after the leftover mute is undone: tray, hooks, media thread and the dialogs that may wait for the user.
+void StartRunning(HINSTANCE inst, const AppOptions& options, const LoadResult& loaded) {
+    if (g.settings.darkMenus) ApplyMenuAppMode(1);
+
+    g.tray.Init(g.hwnd, inst);
+    g.trayReady = true;
+    if (TraceEnabled()) SetTimer(g.hwnd, kTimerTraceWindows, kTraceWindowsMs, nullptr);
+    UpdateTray();
+    // "Start without tray icon" applies to the Windows autostart only; a manual start always shows the icon.
+    if (!g.settings.hideTray || !options.autostart) {
+        g.tray.Show();
+        Log("show_icon reason=start");
+    } else if (g.showRequested) {
+        g.tray.Show();
+        Log("show_icon reason=second_instance");
+    }
+    if (g.showRequested) OpenSettingsWindow();
+
+    g.watch.Start([](const std::wstring&) { Reevaluate(); });
+    g.mediaSession.Start(g.hwnd, WM_APP_MEDIA_SESSION);
+    Reevaluate();
+
+    // The message window exists and a leftover mute is already undone: the dialogs may wait for the user now.
+    // A close or sign-out that arrived during one box has shut everything down already: no further boxes then.
+    ShowCrashDialogIfNeeded(g.audio.PendingCount());
+    if (loaded.newerVersion && !g.closing)
+        MessageBoxW(nullptr, Str(StrId::ErrSettingsNewer), L"AdMutify", MB_OK | MB_ICONWARNING);
+    if (loaded.saveFailed && !g.closing) ShowSaveError(nullptr, loaded.saveError, SettingsPath());
+}
+
+}  // namespace
+
 int RunApp(HINSTANCE inst, const AppOptions& options) {
     g.options = options;
 
@@ -795,42 +829,27 @@ int RunApp(HINSTANCE inst, const AppOptions& options) {
 
     // A report left over from a run that crashed again before showing it comes first, before anything can crash.
     CrashStartupBegin();
+    // A close or sign-out that came in during that dialog has run Shutdown already. A mute left by the crashed run
+    // is still undone, but nothing else starts: no tray, hooks, media thread or second dialog.
+    const bool closedDuringDialog = g.closing;
 
     g.audio.Init(g.hwnd);
-    g.music.Init(g.hwnd, kTimerMusic);
-    g.music.Configure(g.settings.adMusic, g.settings.adMusicPath, g.settings.adMusicVolume);
+    if (!closedDuringDialog) {
+        g.music.Init(g.hwnd, kTimerMusic);
+        g.music.Configure(g.settings.adMusic, g.settings.adMusicPath, g.settings.adMusicVolume);
+    }
     bool stateIgnored = false;
     int recovered = g.audio.RestoreFromStateFile(&stateIgnored);
     if (stateIgnored) Log("state_file_ignored");
     if (recovered > 0) Log("restore sessions=%d user_changed=0", recovered);
     if (g.audio.PendingCount() > 0) Log("restore_pending count=%d", g.audio.PendingCount());
 
-    if (g.settings.darkMenus) ApplyMenuAppMode(1);
-
-    g.tray.Init(g.hwnd, inst);
-    g.trayReady = true;
-    if (TraceEnabled()) SetTimer(g.hwnd, kTimerTraceWindows, kTraceWindowsMs, nullptr);
-    UpdateTray();
-    // "Start without tray icon" applies to the Windows autostart only; a manual start always shows the icon.
-    if (!g.settings.hideTray || !options.autostart) {
-        g.tray.Show();
-        Log("show_icon reason=start");
-    } else if (g.showRequested) {
-        g.tray.Show();
-        Log("show_icon reason=second_instance");
+    if (closedDuringDialog) {
+        g.audio.Shutdown();
+        Log("start_aborted reason=closed");
+    } else {
+        StartRunning(inst, options, loaded);
     }
-    if (g.showRequested) OpenSettingsWindow();
-
-    g.watch.Start([](const std::wstring&) { Reevaluate(); });
-    g.mediaSession.Start(g.hwnd, WM_APP_MEDIA_SESSION);
-    Reevaluate();
-
-    // The message window exists and a leftover mute is already undone: the dialogs may wait for the user now.
-    // A close or sign-out that arrived during one box has shut everything down already: no further boxes then.
-    ShowCrashDialogIfNeeded(g.audio.PendingCount());
-    if (loaded.newerVersion && !g.closing)
-        MessageBoxW(nullptr, Str(StrId::ErrSettingsNewer), L"AdMutify", MB_OK | MB_ICONWARNING);
-    if (loaded.saveFailed && !g.closing) ShowSaveError(nullptr, loaded.saveError, SettingsPath());
 
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {

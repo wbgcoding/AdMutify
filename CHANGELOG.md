@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows Keep
 
 ### Fixed
 - Spotify no longer stays muted after an ad when something else unmuted and muted it again while the ad played.
+- Closing AdMutify while the crash report from the last run is open at start no longer starts it anyway in the background.
 - The ad counter keeps its total when another program holds its file at start; the ads counted meanwhile are added.
 
 ## [1.2.3] - 2026-11-25
