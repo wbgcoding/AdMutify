@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. The format follows Keep a Changelog; versions follow semantic versioning.
 
+## [1.2.5] - unreleased
+
+### Fixed
+- Holding Enter on a button in the settings window clicks it only once, so a held Enter no longer confirms "Reset settings" by itself.
+
 ## [1.2.4] - 2026-12-05
 
 ### Fixed
