@@ -873,6 +873,7 @@ int RunApp(HINSTANCE inst, const AppOptions& options) {
 
     Log("start version=%s portable=%d hide_tray=%d", ADMUTIFY_VERSION_STR, IsPortable() ? 1 : 0, g.settings.hideTray ? 1 : 0);
     if (loaded.readFailed) Log("settings_read_failed err=%lu", loaded.readError);
+    if (loaded.rewriteError) Log("settings_rewrite_failed err=%lu", loaded.rewriteError);
 
     // A report left over from a run that crashed again before showing it comes first, before anything can crash.
     CrashStartupBegin();

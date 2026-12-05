@@ -54,6 +54,8 @@ struct LoadResult {
     unsigned long readError = 0;
     bool saveFailed = false;
     unsigned long saveError = 0;
+    // An older file could not be rewritten in the current form; it was read and is used as it is (logged only).
+    unsigned long rewriteError = 0;
 };
 
 // Pure parts

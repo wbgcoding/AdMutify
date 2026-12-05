@@ -263,6 +263,23 @@ TEST(settings_load_rewrites_an_older_file_with_comments) {
     RemoveSettingsFile();
 }
 
+// Rewriting an older file is a courtesy: a file that cannot be written (read-only) is read as before, and no save
+// error is shown at every start.
+TEST(settings_load_older_read_only_file_is_no_save_error) {
+    RemoveSettingsFile();
+    CHECK(WriteFileAtomic(SettingsPath(), "version=2\r\nmode=lower\r\n"));
+    CHECK(SetFileAttributesW(SettingsPath().c_str(), FILE_ATTRIBUTE_READONLY));
+    LoadResult r = LoadOrCreateSettings();
+    SetFileAttributesW(SettingsPath().c_str(), FILE_ATTRIBUTE_NORMAL);
+    CHECK(!r.saveFailed);
+    CHECK(r.rewriteError != 0);
+    CHECK(r.settings.mode == Mode::Lower);
+    std::string text;
+    CHECK(ReadFileUtf8(SettingsPath(), text));
+    CHECK(text == "version=2\r\nmode=lower\r\n");
+    RemoveSettingsFile();
+}
+
 TEST(settings_load_or_create_without_file) {
     RemoveSettingsFile();
     LoadResult r = LoadOrCreateSettings();

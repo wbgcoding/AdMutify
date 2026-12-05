@@ -393,8 +393,10 @@ LoadResult LoadOrCreateSettings() {
         g_newerVersionSeen = true;
     } else if (text != FormatSettings(r.settings)) {
         // A file from an older build (no comments, a missing key) or with a hand-edited value that did not read is
-        // written again in the current form, so it always lists and explains every key with the values in use.
-        r.saveFailed = !SaveSettings(r.settings, &r.saveError);
+        // written again in the current form, so it always lists and explains every key with the values in use. The
+        // values read are in use either way, so a file that cannot be written (read-only) is no error to report.
+        unsigned long err = 0;
+        if (!SaveSettings(r.settings, &err)) r.rewriteError = err ? err : ERROR_GEN_FAILURE;
     }
     return r;
 }
