@@ -235,6 +235,34 @@ TEST(settings_file_roundtrip) {
     CHECK(r.settings.lowerPercent == 50);
 }
 
+TEST(settings_load_rewrites_an_older_file_with_comments) {
+    RemoveSettingsFile();
+    CHECK(WriteFileAtomic(SettingsPath(), "version=2\r\nenabled=0\r\nmode=lower\r\nlower_percent=33\r\n"));
+    LoadResult r = LoadOrCreateSettings();
+    CHECK(!r.saveFailed);
+    CHECK(!r.settings.enabled);
+    CHECK(r.settings.mode == Mode::Lower);
+    CHECK(r.settings.lowerPercent == 35);
+    std::string text;
+    CHECK(ReadFileUtf8(SettingsPath(), text));
+    CHECK(text == FormatSettings(r.settings));
+    CHECK(text.find("\r\n# During ads:") != std::string::npos);
+    CHECK(text.find("\r\nlower_percent=35\r\n") != std::string::npos);
+    // A file already in the current form is left as it is.
+    FILETIME before{};
+    FILETIME after{};
+    HANDLE h = CreateFileW(SettingsPath().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    GetFileTime(h, nullptr, nullptr, &before);
+    CloseHandle(h);
+    Sleep(20);
+    LoadOrCreateSettings();
+    h = CreateFileW(SettingsPath().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    GetFileTime(h, nullptr, nullptr, &after);
+    CloseHandle(h);
+    CHECK(CompareFileTime(&before, &after) == 0);
+    RemoveSettingsFile();
+}
+
 TEST(settings_load_or_create_without_file) {
     RemoveSettingsFile();
     LoadResult r = LoadOrCreateSettings();

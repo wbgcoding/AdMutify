@@ -391,6 +391,10 @@ LoadResult LoadOrCreateSettings() {
     if (!ParseSettings(text, r.settings)) {
         r.newerVersion = true;
         g_newerVersionSeen = true;
+    } else if (text != FormatSettings(r.settings)) {
+        // A file from an older build (no comments, a missing key) or with a hand-edited value that did not read is
+        // written again in the current form, so it always lists and explains every key with the values in use.
+        r.saveFailed = !SaveSettings(r.settings, &r.saveError);
     }
     return r;
 }
