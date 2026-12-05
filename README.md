@@ -25,10 +25,11 @@ AdMutify is a tiny Windows tray tool that mutes the Spotify desktop app while an
 - The tray icon shows the state at a glance: violet while AdMutify is watching, coral with an X while it has muted, lowered or paused Spotify, grey when it is switched off.
 - Start with Windows, optionally without a tray icon. Open AdMutify again to bring the icon back. The setting stays in sync with the startup apps switch in Task Manager.
 - Finds Spotify even when it starts minimized to the tray.
+- Notices a Spotify Premium account and then leaves ad muting off, since Premium plays no ads; the video option keeps working. Once the account is back on Spotify Free, ads are muted again.
 - Ten languages: English, German (Deutsch), Spanish (Español), Portuguese (Português, Brasil), Italian (Italiano), Dutch (Nederlands), Polish (Polski), Turkish (Türkçe), Japanese (日本語) and Simplified Chinese (简体中文). By default AdMutify follows the Windows display language; the installer speaks the same languages.
 - Light and dark mode, Windows 11 style with rounded corners.
 - Old log files and crash reports are removed automatically after 30 days.
-- Lightweight: a single small executable, about 2.5 MB of memory, no background polling unless the video option is on.
+- Lightweight: a single small executable, about 3 MB of memory, no background polling unless the video option is on.
 
 ## Download
 

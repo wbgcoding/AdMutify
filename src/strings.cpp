@@ -11,6 +11,7 @@ namespace {
 
 constexpr const wchar_t* kEn[] = {
     L"Active: no ad playing",                                                          // StatusActive
+    L"Premium: no ads",  // StatusPremium
     L"Ad: muted",                                                                       // StatusMuted
     L"Ad: volume lowered (%d%%)",                                                       // StatusLowered
     L"Video: muted",                                                                    // StatusMediaMuted
@@ -73,6 +74,7 @@ constexpr const wchar_t* kEn[] = {
 
 constexpr const wchar_t* kDe[] = {
     L"Aktiv: keine Werbung",                                                            // StatusActive
+    L"Premium: keine Werbung",  // StatusPremium
     L"Werbung: stumm",                                                                  // StatusMuted
     L"Werbung: leiser (%d %%)",                                                         // StatusLowered
     L"Video: stumm",                                                                    // StatusMediaMuted
@@ -141,6 +143,7 @@ static_assert(std::size(kDe) == kCount, "German table size mismatch");
 
 constexpr const wchar_t* kEs[] = {  // Spanish
     L"Activo: no hay anuncios",  // StatusActive
+    L"Premium: sin anuncios",  // StatusPremium
     L"Anuncio: silenciado",  // StatusMuted
     L"Anuncio: volumen reducido (%d %%)",  // StatusLowered
     L"Vídeo: silenciado",  // StatusMediaMuted
@@ -204,6 +207,7 @@ static_assert(std::size(kEs) == kCount, "Spanish table size mismatch");
 
 constexpr const wchar_t* kPt[] = {  // Brazilian Portuguese
     L"Ativo: nenhum anúncio",  // StatusActive
+    L"Premium: sem anúncios",  // StatusPremium
     L"Anúncio: sem som",  // StatusMuted
     L"Anúncio: volume reduzido (%d%%)",  // StatusLowered
     L"Vídeo: sem som",  // StatusMediaMuted
@@ -267,6 +271,7 @@ static_assert(std::size(kPt) == kCount, "Brazilian Portuguese table size mismatc
 
 constexpr const wchar_t* kIt[] = {  // Italian
     L"Attivo: nessuna pubblicità",  // StatusActive
+    L"Premium: niente pubblicità",  // StatusPremium
     L"Pubblicità: audio disattivato",  // StatusMuted
     L"Pubblicità: volume ridotto (%d%%)",  // StatusLowered
     L"Video: audio disattivato",  // StatusMediaMuted
@@ -330,6 +335,7 @@ static_assert(std::size(kIt) == kCount, "Italian table size mismatch");
 
 constexpr const wchar_t* kNl[] = {  // Dutch
     L"Actief: geen advertentie",  // StatusActive
+    L"Premium: geen advertenties",  // StatusPremium
     L"Advertentie: gedempt",  // StatusMuted
     L"Advertentie: volume verlaagd (%d%%)",  // StatusLowered
     L"Video: gedempt",  // StatusMediaMuted
@@ -393,6 +399,7 @@ static_assert(std::size(kNl) == kCount, "Dutch table size mismatch");
 
 constexpr const wchar_t* kPl[] = {  // Polish
     L"Aktywny: brak reklam",  // StatusActive
+    L"Premium: brak reklam",  // StatusPremium
     L"Reklama: wyciszona",  // StatusMuted
     L"Reklama: ściszono do %d %%",  // StatusLowered
     L"Wideo: wyciszone",  // StatusMediaMuted
@@ -456,6 +463,7 @@ static_assert(std::size(kPl) == kCount, "Polish table size mismatch");
 
 constexpr const wchar_t* kTr[] = {  // Turkish
     L"Etkin: reklam oynatılmıyor",  // StatusActive
+    L"Premium: reklam yok",  // StatusPremium
     L"Reklam: sesi kapatıldı",  // StatusMuted
     L"Reklam: ses azaltıldı (%%%d)",  // StatusLowered
     L"Video: sesi kapatıldı",  // StatusMediaMuted
@@ -519,6 +527,7 @@ static_assert(std::size(kTr) == kCount, "Turkish table size mismatch");
 
 constexpr const wchar_t* kJa[] = {  // Japanese
     L"有効: 広告なし",  // StatusActive
+    L"Premium: 広告なし",  // StatusPremium
     L"広告: ミュート",  // StatusMuted
     L"広告: 音量を下げています (%d%%)",  // StatusLowered
     L"動画: ミュート",  // StatusMediaMuted
@@ -582,6 +591,7 @@ static_assert(std::size(kJa) == kCount, "Japanese table size mismatch");
 
 constexpr const wchar_t* kZh[] = {  // Simplified Chinese
     L"已启用：未播放广告",  // StatusActive
+    L"Premium：无广告",  // StatusPremium
     L"广告：已静音",  // StatusMuted
     L"广告：音量已降低 (%d%%)",  // StatusLowered
     L"视频：已静音",  // StatusMediaMuted

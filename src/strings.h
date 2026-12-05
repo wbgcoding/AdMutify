@@ -8,6 +8,7 @@
 
 enum class StrId {
     StatusActive,
+    StatusPremium,
     StatusMuted,
     StatusLowered,
     StatusMediaMuted,

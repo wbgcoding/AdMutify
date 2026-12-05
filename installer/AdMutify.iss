@@ -166,7 +166,7 @@ Name: "{group}\{cm:UninstallProgram,AdMutify}"; Filename: "{uninstallexe}"; Chec
 Name: "{autodesktop}\AdMutify"; Filename: "{app}\AdMutify.exe"; Tasks: desktopicon; Check: not IsPortableMode
 
 [Run]
-Filename: "{app}\AdMutify.exe"; Description: "{cm:LaunchProgram,AdMutify}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\AdMutify.exe"; Parameters: "--show-settings"; Description: "{cm:LaunchProgram,AdMutify}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
 const

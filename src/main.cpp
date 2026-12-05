@@ -29,6 +29,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         if (arg == L"--autostart") options.autostart = true;
         else if (arg == L"--second-instance") options.secondInstance = true;
         else if (arg == L"--trace") options.trace = true;
+        else if (arg == L"--show-settings") options.showSettings = true;
     }
     if (argv) LocalFree(argv);
     return RunApp(inst, options);

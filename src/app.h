@@ -10,6 +10,8 @@ struct AppOptions {
     bool autostart = false;
     bool secondInstance = false;
     bool trace = false;
+    // Open the settings window at start (setup's "Start AdMutify" after installing).
+    bool showSettings = false;
 };
 
 // Runs the tray application until it is closed. Returns the process exit code.

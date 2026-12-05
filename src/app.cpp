@@ -13,6 +13,7 @@
 #include "media_detector.h"
 #include "media_session.h"
 #include "settings_window.h"
+#include "spotify_plan.h"
 #include "spotify_watch.h"
 #include "stats.h"
 #include "strings.h"
@@ -53,6 +54,8 @@ struct App {
     SpotifyWatch watch;
     AdStateMachine machine;
     AdSessionGuard adGuard;
+    // Last plan Spotify's title proved; Premium rests the ad detection.
+    SpotifyPlan plan = SpotifyPlan::Unknown;
     bool applied = false;
     Mode appliedMode = Mode::Mute;
     int appliedPercent = 0;
@@ -126,6 +129,8 @@ void UpdateTray() {
     } else if (g.pausedByUs) {
         g.status = Str(StrId::StatusMediaPaused);
         icon = TrayIconKind::Muted;
+    } else if (g.plan == SpotifyPlan::Premium) {
+        g.status = Str(StrId::StatusPremium);
     } else {
         g.status = Str(StrId::StatusActive);
     }
@@ -265,6 +270,12 @@ void ReevaluateOnce() {
         g.lastSeenTitle = windowTitle;
         g.probes = 0;
         g.titleChangedAt = now;
+        const SpotifyPlan seen = PlanFromTitle(windowTitle);
+        if (seen != SpotifyPlan::Unknown && seen != g.plan) {
+            Log("plan %s -> %s", PlanName(g.plan), PlanName(seen));
+            g.plan = seen;
+            SaveSpotifyPlan(seen);
+        }
     }
     const TitleKind titleKind = ClassifyTitle(windowTitle);
     // The media session is a second signal: it unmasks ads titled like a song and holds a running ad mute until
@@ -282,6 +293,8 @@ void ReevaluateOnce() {
     } else {
         KillTimer(g.hwnd, kTimerMediaSettle);
     }
+    // A Premium account plays no ads: whatever looks like one (a dash title, a song-like spot) is a false alarm.
+    kind = KindForPlan(kind, g.plan);
     // Runs after the settle check, so a silent ad never counts as a held verdict.
     // The session is asked only while an ad title is up; a silent player behind it means the ad has ended.
     const bool inAd = g.machine.Current() == AdState::Ad;
@@ -300,7 +313,8 @@ void ReevaluateOnce() {
     }
     // A paused player keeps its session active without sound, so a plain title only means an ad while Spotify is
     // audible. Once in Ad the meter is not asked (our own mute silences it) unless we hold a pause.
-    bool audioActive = kind == TitleKind::IdleOrAd && g.audio.IsSpotifyAudioActive();
+    // With Premium a plain title with sound is the moment after pressing play, never an ad.
+    bool audioActive = PlainTitleMayBeAd(g.plan) && kind == TitleKind::IdleOrAd && g.audio.IsSpotifyAudioActive();
     // A session that just became active may still be silent for the first check; give the probes a fresh budget.
     if (audioActive && !g.lastAudioActive) g.probes = 0;
     g.lastAudioActive = audioActive;
@@ -751,7 +765,8 @@ void StartRunning(HINSTANCE inst, const AppOptions& options, const LoadResult& l
         g.tray.Show();
         Log("show_icon reason=second_instance");
     }
-    if (g.showRequested) OpenSettingsWindow();
+    // Setup starts AdMutify with --show-settings once after installing, so it is seen to run.
+    if (g.showRequested || options.showSettings) OpenSettingsWindow();
 
     g.watch.Start([](const std::wstring&) { Reevaluate(); });
     g.mediaSession.Start(g.hwnd, WM_APP_MEDIA_SESSION);
@@ -804,6 +819,7 @@ int RunApp(HINSTANCE inst, const AppOptions& options) {
 
     LoadResult loaded = LoadOrCreateSettings();
     g.settings = loaded.settings;
+    g.plan = LoadSpotifyPlan();
     StatsLoad();
     SetLanguage(g.settings.language);
     if (g.settings.trace) SetTraceEnabled(true);
