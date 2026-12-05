@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. The format follows Keep a Changelog; versions follow semantic versioning.
 
-## [Unreleased]
+## [1.2.4] - 2026-12-05
 
 ### Fixed
 - Spotify no longer stays muted after an ad when something else unmuted and muted it again while the ad played.
