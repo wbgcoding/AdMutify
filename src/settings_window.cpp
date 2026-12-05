@@ -69,6 +69,8 @@ struct Win {
     RECT cards[4]{};
     // The layout shows the Premium hint instead of the ad choices.
     bool premiumShown = false;
+    // "Show settings" was clicked: the ad choices show despite Premium until the window closes.
+    bool premiumExpanded = false;
     // Rolling counter: the number shown, the one it rolls away from and when the roll started (0 = still).
     std::wstring countText;
     std::wstring countFrom;
@@ -269,6 +271,7 @@ void MakeFonts() {
     SendMessageW(Ctl(IDC_ADS_CAPTION), WM_SETFONT, reinterpret_cast<WPARAM>(w.font), TRUE);
     SendMessageW(Ctl(IDC_STATUS), WM_SETFONT, reinterpret_cast<WPARAM>(w.font), TRUE);
     SendMessageW(Ctl(IDC_PREMIUM_HINT), WM_SETFONT, reinterpret_cast<WPARAM>(w.font), TRUE);
+    SendMessageW(Ctl(IDC_PREMIUM_SHOW), WM_SETFONT, reinterpret_cast<WPARAM>(w.font), TRUE);
     SendMessageW(Ctl(IDC_ENABLED), WM_SETFONT, reinterpret_cast<WPARAM>(w.font), TRUE);
     if (w.tip) {
         SendMessageW(w.tip, WM_SETFONT, reinterpret_cast<WPARAM>(w.font), TRUE);
@@ -311,6 +314,7 @@ void CreateControls() {
     Make(L"STATIC", IDC_GROUP_ADS, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
     // Shown instead of the ad choices while Spotify runs a Premium account.
     Make(L"STATIC", IDC_PREMIUM_HINT, SS_LEFT | SS_NOPREFIX);
+    SetWindowSubclass(Make(L"BUTTON", IDC_PREMIUM_SHOW, BS_OWNERDRAW | WS_TABSTOP), FlatButtonProc, 1, 0);
     Make(L"BUTTON", IDC_MODE_MUTE, BS_AUTORADIOBUTTON | BS_MULTILINE | WS_GROUP | WS_TABSTOP);
     Make(L"BUTTON", IDC_MODE_LOWER, BS_AUTORADIOBUTTON);
     Make(L"BUTTON", IDC_MODE_MUSIC, BS_AUTORADIOBUTTON | BS_MULTILINE);
@@ -561,6 +565,7 @@ void ApplyTexts() {
     }
     SetText(IDC_GROUP_ADS, Str(StrId::GroupAds));
     SetText(IDC_PREMIUM_HINT, Str(StrId::PremiumHint));
+    SetText(IDC_PREMIUM_SHOW, Str(StrId::PremiumShowSettings));
     SetText(IDC_MODE_MUTE, Str(StrId::ModeMute));
     SetText(IDC_MODE_LOWER, Str(StrId::ModeLower));
     SetText(IDC_PERCENT, Str(StrId::ModeLower));
@@ -769,8 +774,13 @@ SIZE Layout(Placement placement, int density = 0) {
     const int hideTrayH = wrapRowH(IDC_HIDETRAY);
     const int muteH = wrapRowH(IDC_MODE_MUTE);
     const int musicH = wrapRowH(IDC_MODE_MUSIC);
+    // Premium: a one-line hint, and a button that shows the ad choices anyway until the window closes.
     const bool premium = SpotifyPremium();
-    const int hintH = premium ? wrapRowH(IDC_PREMIUM_HINT) : 0;
+    const bool choices = !premium || w.premiumExpanded;
+    const int showW = std::min(std::max(12 * ave, TextWidth(dc, w.font, IDC_PREMIUM_SHOW) + 2 * u), innerW / 2);
+    const int hintW = choices ? innerW : innerW - showW - u / 2;
+    const int hintLines = premium ? WrappedLines(dc, w.font, IDC_PREMIUM_HINT, hintW) : 0;
+    const int hintH = premium ? std::max(rowH, hintLines * u + u * 2 / 3) : 0;
     ReleaseDC(w.hwnd, dc);
     int y = u / 3;
 
@@ -826,34 +836,37 @@ SIZE Layout(Placement placement, int density = 0) {
         Place(comboId, x0 + innerW - comboW, y, comboW, rowH * 5);
         Place(comboId, x0 + innerW - comboW, y + (rowHeight - comboHeight(comboId)) / 2, comboW, rowH * 5);
     };
-    // A Premium account plays no ads: one hint replaces the ad choices, which keep their values.
+    // A Premium account plays no ads: the hint replaces the ad choices (they keep their values) unless the user
+    // asked to see them.
     if (!g_measuring) w.premiumShown = premium;
     ShowRow(IDC_PREMIUM_HINT, premium);
-    for (int id : {IDC_MODE_MUTE, IDC_MODE_LOWER, IDC_MODE_MUSIC}) ShowRow(id, !premium);
+    ShowRow(IDC_PREMIUM_SHOW, !choices);
+    for (int id : {IDC_MODE_MUTE, IDC_MODE_LOWER, IDC_MODE_MUSIC}) ShowRow(id, choices);
     if (premium) {
-        // Top-aligned text: the third of a line the row height adds above the lines centres them.
-        Place(IDC_PREMIUM_HINT, x0, y + u / 3, innerW - indent - u, hintH - u / 3);
+        Place(IDC_PREMIUM_HINT, x0, y + (hintH - hintLines * u) / 2, hintW, hintLines * u);
+        Place(IDC_PREMIUM_SHOW, x0 + innerW - showW, y + (hintH - rowH) / 2, showW, rowH);
         y += hintH;
-    } else {
+    }
+    if (choices) {
         Place(IDC_MODE_MUTE, x0, y, innerW, muteH);
         y += muteH;
     }
     {
         // The level slider exists only while "lower" is chosen.
-        const bool show = !premium && SendMessageW(Ctl(IDC_MODE_LOWER), BM_GETCHECK, 0, 0) == BST_CHECKED;
+        const bool show = choices && SendMessageW(Ctl(IDC_MODE_LOWER), BM_GETCHECK, 0, 0) == BST_CHECKED;
         Place(IDC_MODE_LOWER, x0, y, show ? lowerW : innerW, rowH);
         Place(IDC_PERCENT, x0 + lowerW, y, innerW - lowerW - valW, rowH);
         Place(IDC_PERCENT_VALUE, x0 + innerW - valW, y, valW, rowH);
         for (int id : {IDC_PERCENT, IDC_PERCENT_VALUE}) ShowRow(id, show);
-        if (!premium) y += rowH;
+        if (choices) y += rowH;
     }
-    if (!premium) {
+    if (choices) {
         Place(IDC_MODE_MUSIC, x0, y, innerW, musicH);
         y += musicH;
     }
     {
         // Source, path and volume exist only while the music radio is selected.
-        const bool show = !premium && MusicRowsShown();
+        const bool show = choices && MusicRowsShown();
         placeCombo(indent, IDC_MUSIC_LABEL, IDC_MUSIC, musicLabelW, musicItemsW, rowH);
         for (int id : {IDC_MUSIC_LABEL, IDC_MUSIC}) ShowRow(id, show);
         if (show) y += rowH;
@@ -1209,6 +1222,13 @@ void OnCommand(int id, int code) {
                 now.adMusicPath = path;
                 CommitSettings(now);
                 UpdateMusicPath();
+            }
+            break;
+        case IDC_PREMIUM_SHOW:
+            if (code == BN_CLICKED) {
+                w.premiumExpanded = true;
+                Layout(Placement::KeepFit);
+                SetFocus(Ctl(IDC_MODE_MUTE));
             }
             break;
         case IDC_MUSIC_PICK:
@@ -1727,7 +1747,7 @@ void DrawButton(const DRAWITEMSTRUCT* di, bool accent) {
     HGDIOBJ oldBmp = SelectObject(dc, bmp);
     RECT all{0, 0, cx, cy};
     // The pick button sits on a card, the footer buttons on the window background.
-    FillRect(dc, &all, di->CtlID == IDC_MUSIC_PICK ? w.card : w.bg);
+    FillRect(dc, &all, di->CtlID == IDC_MUSIC_PICK || di->CtlID == IDC_PREMIUM_SHOW ? w.card : w.bg);
     const bool pressed = (di->itemState & ODS_SELECTED) != 0;
     const bool hot = w.hotId == static_cast<int>(di->CtlID);
     const bool critical = di->CtlID == IDC_RESET && w.resetArmed;
@@ -1908,7 +1928,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 DrawToggle(di);
                 return TRUE;
             }
-            if (di->CtlID == IDC_RESET || di->CtlID == IDC_CLOSE || di->CtlID == IDC_MUSIC_PICK) {
+            if (di->CtlID == IDC_RESET || di->CtlID == IDC_CLOSE || di->CtlID == IDC_MUSIC_PICK ||
+                di->CtlID == IDC_PREMIUM_SHOW) {
                 DrawButton(di, di->CtlID == IDC_CLOSE);
                 return TRUE;
             }
@@ -1967,6 +1988,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_DESTROY:
             KillTimer(hwnd, kResetTimer);
             w.resetArmed = false;
+            w.premiumExpanded = false;
             w.tip = nullptr;
             w.hwnd = nullptr;
             w.hotId = 0;

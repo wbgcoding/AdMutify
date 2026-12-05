@@ -55,7 +55,7 @@ AdMutify does not modify Spotify in any way: no patching, no code injection, no 
 | Setting | What it does |
 |---|---|
 | Top of the window | An on/off switch, the current status (for example "Ad: muted") and how many ads AdMutify has muted so far. The count is kept in `stats.ini` next to the settings and is not changed by "Reset settings". |
-| During ads | Mute Spotify, lower it to 0 to 90 percent of its current volume, or play your own music while it is muted. For music, pick the source (one file, a folder shuffled or a folder in order, subfolders included; MP3, M4A, AAC, WMA, WAV, FLAC, MP2, WEBM, plus OGG, OGA, OPUS and MKA with the Web Media Extensions that come with Windows), choose the file or folder with "Choose" and set "Volume" (0 to 100 percent). |
+| During ads | Mute Spotify, lower it to 0 to 90 percent of its current volume, or play your own music while it is muted. For music, pick the source (one file, a folder shuffled or a folder in order, subfolders included; MP3, M4A, AAC, WMA, WAV, FLAC, MP2, WEBM, plus OGG, OGA, OPUS and MKA with the Web Media Extensions that come with Windows), choose the file or folder with "Choose" and set "Volume" (0 to 100 percent). With Spotify Premium a short note shows instead; "Show settings" brings the choices back. |
 | During videos | Do nothing, lower Spotify, mute Spotify or pause Spotify while a browser or video player in another app plays sound for a few seconds. Off by default. Lowering uses its own "Lower to" level (0 to 90 percent). Pausing continues playback when the video ends. |
 | Language | System (follows Windows), or one of English, Deutsch, Español, Português (Brasil), Italiano, Nederlands, Polski, Türkçe, 日本語 and 简体中文. The installer speaks the same languages. |
 | Start with Windows | Adds AdMutify to your Windows startup apps. |
@@ -63,6 +63,27 @@ AdMutify does not modify Spotify in any way: no patching, no code injection, no 
 | Reset settings | Restores all defaults and turns off start with Windows. The first click turns the button red and asks "Reset settings?"; a second click within 4 seconds resets. Waiting, Esc or leaving the button cancels. |
 
 Settings are stored in `%APPDATA%\AdMutify` (portable: next to the exe), logs in `%LOCALAPPDATA%\AdMutify\logs` (portable: in `logs` next to the exe). Uninstalling asks whether these should be deleted too.
+
+### settings.ini
+
+Every setting of the window can also be set in `settings.ini` in the settings folder. Exit AdMutify from the tray menu, edit the file, then start AdMutify again. Unknown or invalid values fall back to their defaults, out-of-range numbers are clamped.
+
+| Key | Values | Default |
+|---|---|---|
+| `enabled` | `1` on, `0` off | `1` |
+| `mode` | `mute`, `lower`, `music` (during ads) | `mute` |
+| `lower_percent` | 0 to 90 in steps of 5, volume while an ad is lowered | `20` |
+| `ad_music` | `file`, `shuffle`, `order` (source for `mode=music`) | `shuffle` |
+| `ad_music_path` | file or folder path | empty |
+| `ad_music_volume` | 0 to 100 in steps of 5 | `50` |
+| `media` | `off`, `lower`, `mute`, `pause` (during videos) | `off` |
+| `media_percent` | 0 to 90 in steps of 5, volume while a video lowers Spotify | `20` |
+| `language` | `system`, `en`, `de`, `es`, `pt`, `it`, `nl`, `pl`, `tr`, `ja`, `zh` | `system` |
+| `hide_tray` | `1` = no tray icon when starting with Windows | `0` |
+| `dark_menus` | `1` = tray menu follows dark mode of Windows, `0` = always light | `1` |
+| `trace` | `1` = log window titles for troubleshooting | `0` |
+
+Start with Windows is not in the file: it is the entry in your Windows startup apps, so it also follows the switch in Task Manager.
 
 ## Privacy
 

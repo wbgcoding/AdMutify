@@ -40,6 +40,22 @@ TitleKind KindForPlan(TitleKind kind, SpotifyPlan plan) {
 
 bool PlainTitleMayBeAd(SpotifyPlan plan) { return plan != SpotifyPlan::Premium; }
 
+bool PremiumAdWatch::Observe(bool adEvidence, std::wstring_view title) {
+    title = TrimTitle(title);
+    if (!adEvidence || title == lastCounted_) return count_ >= kPremiumAdEvidence;
+    bool hasWord = false;
+    for (wchar_t c : title) hasWord = hasWord || IsCharAlphaNumericW(c);
+    if (!hasWord) return count_ >= kPremiumAdEvidence;
+    lastCounted_.assign(title);
+    ++count_;
+    return count_ >= kPremiumAdEvidence;
+}
+
+void PremiumAdWatch::Reset() {
+    count_ = 0;
+    lastCounted_.clear();
+}
+
 std::string FormatPlanFile(SpotifyPlan plan) {
     return "version=" + std::to_string(kPlanFileVersion) + "\nplan=" + PlanName(plan) + "\n";
 }

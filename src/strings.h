@@ -69,6 +69,7 @@ enum class StrId {
     // Tray menu, the line above the status, with the compact count (FormatCountShort).
     TrayAdsCount,
     PremiumHint,
+    PremiumShowSettings,
     Count
 };
 

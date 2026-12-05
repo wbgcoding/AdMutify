@@ -21,6 +21,25 @@ TitleKind KindForPlan(TitleKind kind, SpotifyPlan plan);
 // False with Premium: a plain title with sound may then never wait to become an ad.
 bool PlainTitleMayBeAd(SpotifyPlan plan);
 
+// While Premium is assumed, ads keep being watched for: a plan that ended without Spotify showing "Spotify Free"
+// would else leave every ad audible. One piece of evidence is a title the media session reports as an ad track
+// (no track number, no album, no skip controls). A title without letters or digits (a lone dash while Spotify
+// switches accounts) never counts. After kPremiumAdEvidence different such titles the plan reads as Free; a "Spotify
+// Premium" title (Reset) starts the count again.
+constexpr int kPremiumAdEvidence = 2;
+
+class PremiumAdWatch {
+public:
+    // Returns true once the evidence says the account plays ads.
+    bool Observe(bool adEvidence, std::wstring_view title);
+    void Reset();
+    int Count() const { return count_; }
+
+private:
+    int count_ = 0;
+    std::wstring lastCounted_;
+};
+
 // File format: "version=1" and "plan=free|premium". Unknown text or a newer version gives Unknown.
 std::string FormatPlanFile(SpotifyPlan plan);
 SpotifyPlan ParsePlanFile(std::string_view text);

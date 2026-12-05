@@ -34,6 +34,7 @@ enum SettingsControlId {
     IDC_ENABLED = 129,
     IDC_STATUS = 130,
     IDC_PREMIUM_HINT = 131,
+    IDC_PREMIUM_SHOW = 132,
 };
 
 // Opens the settings window, or brings the open one to the front.

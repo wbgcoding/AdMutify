@@ -70,7 +70,8 @@ constexpr const wchar_t* kEn[] = {
     L"Copy details",                                                                    // CrashCopy
     L"Open log folder",                                                                 // CrashOpenLogs
     L"Ads: %s",  // TrayAdsCount
-    L"Spotify Premium plays no ads, so AdMutify mutes nothing here. With Spotify Free these settings come back.",  // PremiumHint
+    L"Spotify Premium plays no ads.",  // PremiumHint
+    L"Show settings",  // PremiumShowSettings
 };
 
 constexpr const wchar_t* kDe[] = {
@@ -134,7 +135,8 @@ constexpr const wchar_t* kDe[] = {
     L"Details kopieren",                                                                // CrashCopy
     L"Log-Ordner öffnen",                                                          // CrashOpenLogs
     L"Werbungen: %s",  // TrayAdsCount
-    L"Spotify Premium spielt keine Werbung, deshalb schaltet AdMutify hier nichts stumm. Mit Spotify Free kommen diese Einstellungen zurück.",  // PremiumHint
+    L"Spotify Premium spielt keine Werbung.",  // PremiumHint
+    L"Einstellungen anzeigen",  // PremiumShowSettings
 };
 
 constexpr size_t kCount = static_cast<size_t>(StrId::Count);
@@ -204,7 +206,8 @@ constexpr const wchar_t* kEs[] = {  // Spanish
     L"Copiar detalles",  // CrashCopy
     L"Abrir carpeta de registros",  // CrashOpenLogs
     L"Anuncios: %s",  // TrayAdsCount
-    L"Spotify Premium no reproduce anuncios, así que AdMutify no silencia nada aquí. Con Spotify Free vuelven estos ajustes.",  // PremiumHint
+    L"Spotify Premium no tiene anuncios.",  // PremiumHint
+    L"Mostrar ajustes",  // PremiumShowSettings
 };
 static_assert(std::size(kEs) == kCount, "Spanish table size mismatch");
 
@@ -269,7 +272,8 @@ constexpr const wchar_t* kPt[] = {  // Brazilian Portuguese
     L"Copiar detalhes",  // CrashCopy
     L"Abrir pasta de logs",  // CrashOpenLogs
     L"Anúncios: %s",  // TrayAdsCount
-    L"O Spotify Premium não toca anúncios, então o AdMutify não silencia nada aqui. Com o Spotify Free estas configurações voltam.",  // PremiumHint
+    L"O Spotify Premium não tem anúncios.",  // PremiumHint
+    L"Mostrar configurações",  // PremiumShowSettings
 };
 static_assert(std::size(kPt) == kCount, "Brazilian Portuguese table size mismatch");
 
@@ -334,7 +338,8 @@ constexpr const wchar_t* kIt[] = {  // Italian
     L"Copia dettagli",  // CrashCopy
     L"Apri cartella dei log",  // CrashOpenLogs
     L"Annunci: %s",  // TrayAdsCount
-    L"Spotify Premium non riproduce pubblicità, quindi AdMutify qui non silenzia nulla. Con Spotify Free queste impostazioni tornano.",  // PremiumHint
+    L"Spotify Premium non ha pubblicità.",  // PremiumHint
+    L"Mostra impostazioni",  // PremiumShowSettings
 };
 static_assert(std::size(kIt) == kCount, "Italian table size mismatch");
 
@@ -399,7 +404,8 @@ constexpr const wchar_t* kNl[] = {  // Dutch
     L"Details kopiëren",  // CrashCopy
     L"Map met logboeken openen",  // CrashOpenLogs
     L"Advertenties: %s",  // TrayAdsCount
-    L"Spotify Premium speelt geen advertenties af, dus AdMutify dempt hier niets. Met Spotify Free komen deze instellingen terug.",  // PremiumHint
+    L"Spotify Premium speelt geen advertenties.",  // PremiumHint
+    L"Instellingen tonen",  // PremiumShowSettings
 };
 static_assert(std::size(kNl) == kCount, "Dutch table size mismatch");
 
@@ -464,7 +470,8 @@ constexpr const wchar_t* kPl[] = {  // Polish
     L"Kopiuj szczegóły",  // CrashCopy
     L"Otwórz folder dzienników",  // CrashOpenLogs
     L"Reklamy: %s",  // TrayAdsCount
-    L"Spotify Premium nie odtwarza reklam, więc AdMutify niczego tu nie wycisza. Ze Spotify Free te ustawienia wrócą.",  // PremiumHint
+    L"Spotify Premium nie ma reklam.",  // PremiumHint
+    L"Pokaż ustawienia",  // PremiumShowSettings
 };
 static_assert(std::size(kPl) == kCount, "Polish table size mismatch");
 
@@ -529,7 +536,8 @@ constexpr const wchar_t* kTr[] = {  // Turkish
     L"Ayrıntıları kopyala",  // CrashCopy
     L"Günlük klasörünü aç",  // CrashOpenLogs
     L"Reklamlar: %s",  // TrayAdsCount
-    L"Spotify Premium reklam çalmaz, bu yüzden AdMutify burada hiçbir şeyi sessize almaz. Spotify Free ile bu ayarlar geri gelir.",  // PremiumHint
+    L"Spotify Premium reklam çalmaz.",  // PremiumHint
+    L"Ayarları göster",  // PremiumShowSettings
 };
 static_assert(std::size(kTr) == kCount, "Turkish table size mismatch");
 
@@ -594,7 +602,8 @@ constexpr const wchar_t* kJa[] = {  // Japanese
     L"詳細をコピー",  // CrashCopy
     L"ログ フォルダーを開く",  // CrashOpenLogs
     L"広告: %s",  // TrayAdsCount
-    L"Spotify Premium では広告が流れないため、AdMutify はここでは何もミュートしません。Spotify Free に戻るとこの設定が再び表示されます。",  // PremiumHint
+    L"Spotify Premium では広告は流れません。",  // PremiumHint
+    L"設定を表示",  // PremiumShowSettings
 };
 static_assert(std::size(kJa) == kCount, "Japanese table size mismatch");
 
@@ -659,7 +668,8 @@ constexpr const wchar_t* kZh[] = {  // Simplified Chinese
     L"复制详细信息",  // CrashCopy
     L"打开日志文件夹",  // CrashOpenLogs
     L"广告：%s",  // TrayAdsCount
-    L"Spotify Premium 不播放广告，因此 AdMutify 在此不会静音任何内容。改用 Spotify Free 后这些设置会重新出现。",  // PremiumHint
+    L"Spotify Premium 不播放广告。",  // PremiumHint
+    L"显示设置",  // PremiumShowSettings
 };
 static_assert(std::size(kZh) == kCount, "Simplified Chinese table size mismatch");
 // END GENERATED TABLES

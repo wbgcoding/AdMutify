@@ -56,6 +56,7 @@ struct App {
     AdSessionGuard adGuard;
     // Last plan Spotify's title proved; Premium rests the ad detection.
     SpotifyPlan plan = SpotifyPlan::Unknown;
+    PremiumAdWatch premiumAds;
     bool applied = false;
     Mode appliedMode = Mode::Mute;
     int appliedPercent = 0;
@@ -271,6 +272,7 @@ void ReevaluateOnce() {
         g.probes = 0;
         g.titleChangedAt = now;
         const SpotifyPlan seen = PlanFromTitle(windowTitle);
+        if (seen == SpotifyPlan::Premium) g.premiumAds.Reset();
         if (seen != SpotifyPlan::Unknown && seen != g.plan) {
             Log("plan %s -> %s", PlanName(g.plan), PlanName(seen));
             g.plan = seen;
@@ -292,6 +294,19 @@ void ReevaluateOnce() {
         SetTimer(g.hwnd, kTimerMediaSettle, static_cast<UINT>(left + 20), nullptr);
     } else {
         KillTimer(g.hwnd, kTimerMediaSettle);
+    }
+    // Premium is still checked for real ads: ad tracks the media session confirms for a title flip the plan back.
+    if (g.plan == SpotifyPlan::Premium) {
+        const bool evidence = track.valid && IsAdTrack(track) && TrackMatchesTitle(track, windowTitle);
+        const int before = g.premiumAds.Count();
+        const bool plays = g.premiumAds.Observe(evidence, windowTitle);
+        if (g.premiumAds.Count() != before) Log("premium_ad_evidence count=%d", g.premiumAds.Count());
+        if (plays) {
+            Log("plan premium -> free reason=ads");
+            g.plan = SpotifyPlan::Free;
+            g.premiumAds.Reset();
+            SaveSpotifyPlan(g.plan);
+        }
     }
     // A Premium account plays no ads: whatever looks like one (a dash title, a song-like spot) is a false alarm.
     kind = KindForPlan(kind, g.plan);
