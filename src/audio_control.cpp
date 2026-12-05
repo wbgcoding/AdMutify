@@ -108,8 +108,14 @@ public:
         if (context && IsEqualGUID(*context, kAdMutifyEventContext)) return S_OK;
         int mode = appliedMode;
         if (mode < 0) return S_OK;
-        if (UserOverrode(static_cast<Mode>(mode), expectedMute, expectedVolume, mute != FALSE, volume))
-            userChanged = true;
+        // Every callback carries the full current state, so the latest one decides. A sticky flag kept a session
+        // muted after the ad when something unmuted it and muted it again while the ad played.
+        const bool now = UserOverrode(static_cast<Mode>(mode), expectedMute, expectedVolume, mute != FALSE, volume);
+        if (userChanged.exchange(now) != now) {
+            const WPARAM info = (mute ? 1u : 0u) | (now ? 2u : 0u) |
+                                (static_cast<WPARAM>(std::lround(std::clamp(volume, 0.0f, 1.0f) * 1000.0f)) << 2);
+            PostMessageW(hwnd_, WM_APP_AUDIO_FOREIGN, info, context ? static_cast<LPARAM>(context->Data1) : 0);
+        }
         return S_OK;
     }
     STDMETHODIMP OnChannelVolumeChanged(DWORD, float[], DWORD, LPCGUID) override { return S_OK; }
@@ -667,9 +673,11 @@ struct AudioControl::Impl {
         int changed = 0;
         for (auto& e : entries) {
             if (!e->applied) continue;
-            bool skip = e->ev->userChanged;
-            // The change callback can arrive late, so read the property again before writing.
-            if (!skip && CompareApplied(e->vol.Get(), e->appliedMode, e->appliedVolume) == Cur::Changed) skip = true;
+            // What the session reads now decides: the change callback can arrive late, and a session back at the
+            // applied value gets its old value even if a foreign change came in between. Only an unreadable
+            // session falls back to the callback's verdict.
+            const Cur cur = CompareApplied(e->vol.Get(), e->appliedMode, e->appliedVolume);
+            const bool skip = cur == Cur::Unreadable ? e->ev->userChanged.load() : cur == Cur::Changed;
             if (skip) {
                 ++changed;
                 if (keepOverrides) e->overridden = true;

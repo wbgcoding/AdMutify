@@ -530,6 +530,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             Reevaluate();
             return 0;
         case WM_APP_MUSIC: g.music.OnEvent(wParam, lParam); return 0;
+        case WM_APP_AUDIO_FOREIGN:
+            // Who changed Spotify's mute or volume during a reaction is the key fact when a mute goes wrong.
+            Log("foreign_change mute=%d override=%d volume=%u context=%08lx", static_cast<int>(wParam & 1),
+                static_cast<int>((wParam >> 1) & 1), static_cast<unsigned>(wParam >> 2),
+                static_cast<unsigned long>(lParam));
+            return 0;
         case WM_APP_SESSION_CREATED:
             if (g.closing) return 0;
             g.watch.RescanIfUnknown();
