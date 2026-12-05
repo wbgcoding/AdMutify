@@ -794,7 +794,7 @@ SIZE Layout(Placement placement, int density = 0) {
     const int hideTrayH = wrapRowH(IDC_HIDETRAY);
     const int muteH = wrapRowH(IDC_MODE_MUTE);
     const int musicH = wrapRowH(IDC_MODE_MUSIC);
-    // Premium: a one-line hint, and a button that shows the ad choices anyway until the window closes.
+    // Premium: a hint of at most two lines, and a button that shows the ad choices anyway until the window closes.
     const bool premium = SpotifyPremium();
     const bool choices = !premium || w.premiumExpanded;
     // The premium button fits its text; the window widens for it like for every other button (see need).
@@ -2070,7 +2070,15 @@ void SettingsWindowUpdateStatus() {
     if (!w.hwnd) return;
     UpdateStatusText();
     // A plan change swaps the ad choices and the Premium hint.
-    if (SpotifyPremium() != w.premiumShown) Layout(Placement::KeepFit);
+    if (SpotifyPremium() != w.premiumShown) {
+        Layout(Placement::KeepFit);
+        // The swap may hide the control that had the keyboard focus (an ad choice, or the Show settings button).
+        HWND focus = GetFocus();
+        if (focus && IsChild(w.hwnd, focus) && !IsWindowVisible(focus)) {
+            const int next = IsWindowVisible(Ctl(IDC_PREMIUM_SHOW)) ? IDC_PREMIUM_SHOW : IDC_MODE_MUTE;
+            SetFocus(Ctl(next));
+        }
+    }
     // The tray menu can hide the icon while the window is open.
     SendMessageW(Ctl(IDC_HIDETRAY), BM_SETCHECK, CurrentSettings().hideTray ? BST_CHECKED : BST_UNCHECKED, 0);
 }
