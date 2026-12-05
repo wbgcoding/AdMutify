@@ -120,7 +120,8 @@ TEST(settings_fields_cover_every_field) {
     b.adMusicPath = L"C:\\Music\\a.mp3";
     b.adMusicVolume = 10;
     b.trace = true;
-    CHECK(SettingsDiff(a, b) == 0xFFFu);
+    b.planOverride = SpotifyPlan::Free;
+    CHECK(SettingsDiff(a, b) == 0x1FFFu);
     CHECK(SettingsDiff(a, b) == kAllSettingsFields);
     CHECK(SettingsDiff(a, a) == 0);
     Settings copied = ApplySettingsFields(a, b, kAllSettingsFields);

@@ -72,7 +72,8 @@ bool IniSafe(std::wstring_view s) { return s.find_first_of(L"\r\n") == std::wstr
 bool OnlyKnownLines(std::string_view text) {
     static constexpr std::string_view kKeys[] = {"version", "enabled", "mode", "lower_percent", "hide_tray", "language",
                                                  "dark_menus", "media", "media_percent", "ad_music", "ad_music_path",
-                                                 "ad_music_volume", "trace", "spotify_plan"};
+                                                 "ad_music_volume", "trace", "spotify_plan",
+                                                 "spotify_plan_override"};
     if (text.find('\0') != std::string_view::npos) return false;
     if (text.size() >= 3 && text.substr(0, 3) == "\xEF\xBB\xBF") text.remove_prefix(3);
     size_t pos = 0;
@@ -98,6 +99,8 @@ const char* PlanCode(SpotifyPlan plan) {
     }
     return "unknown";
 }
+
+SpotifyPlan EffectivePlan(const Settings& s) { return s.planOverride != SpotifyPlan::Unknown ? s.planOverride : s.plan; }
 
 SpotifyPlan PlanFromCode(std::string_view code) {
     if (code == "free") return SpotifyPlan::Free;
@@ -133,6 +136,7 @@ std::string FormatSettings(const Settings& s) {
         out += "\r\n";
     };
     out += "version=2\r\n";
+    out += "# version: format of this file, set by AdMutify. Do not change it.\r\n";
     out += "# AdMutify settings. Exit AdMutify before editing; changes apply at the next start.\r\n";
     out += "# Invalid values fall back to the default shown in brackets.\r\n";
     key("AdMutify on (1) or off (0). [1]", "enabled", s.enabled ? "1" : "0");
@@ -160,6 +164,8 @@ std::string FormatSettings(const Settings& s) {
     key("Spotify plan, set by AdMutify from Spotify's title: unknown, free or premium. Premium does not mute ads. "
         "[unknown]",
         "spotify_plan", PlanCode(s.plan));
+    key("Override a wrongly detected plan: auto (use spotify_plan), free (mute ads) or premium. [auto]",
+        "spotify_plan_override", s.planOverride == SpotifyPlan::Unknown ? "auto" : PlanCode(s.planOverride));
     out += "\r\n# Start with Windows is not set here: it is the entry in the Windows startup apps.\r\n";
     return out;
 }
@@ -228,6 +234,8 @@ bool ParseSettings(std::string_view text, Settings& out) {
             if (ParseBool(val, b)) s.trace = b;
         } else if (key == "spotify_plan") {
             s.plan = PlanFromCode(val);
+        } else if (key == "spotify_plan_override") {
+            s.planOverride = PlanFromCode(val);
         }
     }
     if (newer) {
@@ -468,6 +476,7 @@ void ForEachSettingsField(Settings& a, const Settings& b, F f) {
     next(a.adMusicPath, b.adMusicPath);
     next(a.adMusicVolume, b.adMusicVolume);
     next(a.trace, b.trace);
+    next(a.planOverride, b.planOverride);
 }
 
 }  // namespace

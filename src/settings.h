@@ -43,7 +43,13 @@ struct Settings {
     // Detected, not chosen: the app sets it from Spotify's title, and neither the window nor a reset changes it. It
     // is no field of SettingsDiff or ApplySettingsFields.
     SpotifyPlan plan = SpotifyPlan::Unknown;
+    // Key `spotify_plan_override`: free or premium wins over the detected plan, Unknown ("auto") uses it. For a
+    // plan detected wrongly; not in the window, cleared by a reset.
+    SpotifyPlan planOverride = SpotifyPlan::Unknown;
 };
+
+// The plan AdMutify acts on: the override when one is set, else the detected plan.
+SpotifyPlan EffectivePlan(const Settings& s);
 
 struct LoadResult {
     Settings settings;
@@ -95,7 +101,7 @@ bool RetrySettingsRead(Settings& fromFile, unsigned long* error);
 bool SettingsNewerVersion();
 // One bit per Settings field, for tracking which fields the user changed.
 using SettingsFields = unsigned;
-constexpr SettingsFields kAllSettingsFields = (1u << 12) - 1;
+constexpr SettingsFields kAllSettingsFields = (1u << 13) - 1;
 // The fields whose values differ between a and b.
 SettingsFields SettingsDiff(const Settings& a, const Settings& b);
 // base with the given fields taken from changes.

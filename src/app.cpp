@@ -131,7 +131,7 @@ void UpdateTray() {
     } else if (g.pausedByUs) {
         g.status = Str(StrId::StatusMediaPaused);
         icon = TrayIconKind::Muted;
-    } else if (g.settings.plan == SpotifyPlan::Premium) {
+    } else if (EffectivePlan(g.settings) == SpotifyPlan::Premium) {
         g.status = Str(StrId::StatusPremium);
     } else {
         g.status = Str(StrId::StatusActive);
@@ -311,7 +311,8 @@ void ReevaluateOnce() {
         KillTimer(g.hwnd, kTimerMediaSettle);
     }
     // Premium is still checked for real ads: ad tracks the media session confirms for a title flip the plan back.
-    if (g.settings.plan == SpotifyPlan::Premium) {
+    // A plan set by hand (spotify_plan_override) is never switched by evidence.
+    if (g.settings.planOverride == SpotifyPlan::Unknown && g.settings.plan == SpotifyPlan::Premium) {
         const bool evidence = track.valid && IsAdTrack(track) && TrackMatchesTitle(track, windowTitle);
         const int before = g.premiumAds.Count();
         const bool plays = g.premiumAds.Observe(evidence, windowTitle, now);
@@ -323,7 +324,7 @@ void ReevaluateOnce() {
         }
     }
     // A Premium account plays no ads: whatever looks like one (a dash title, a song-like spot) is a false alarm.
-    kind = KindForPlan(kind, g.settings.plan);
+    kind = KindForPlan(kind, EffectivePlan(g.settings));
     // Runs after the settle check, so a silent ad never counts as a held verdict.
     // The session is asked only while an ad title is up; a silent player behind it means the ad has ended.
     const bool inAd = g.machine.Current() == AdState::Ad;
@@ -343,7 +344,7 @@ void ReevaluateOnce() {
     // A paused player keeps its session active without sound, so a plain title only means an ad while Spotify is
     // audible. Once in Ad the meter is not asked (our own mute silences it) unless we hold a pause.
     // With Premium a plain title with sound is the moment after pressing play, never an ad.
-    bool audioActive = PlainTitleMayBeAd(g.settings.plan) && kind == TitleKind::IdleOrAd && g.audio.IsSpotifyAudioActive();
+    bool audioActive = PlainTitleMayBeAd(EffectivePlan(g.settings)) && kind == TitleKind::IdleOrAd && g.audio.IsSpotifyAudioActive();
     // A session that just became active may still be silent for the first check; give the probes a fresh budget.
     if (audioActive && !g.lastAudioActive) g.probes = 0;
     g.lastAudioActive = audioActive;
@@ -700,7 +701,7 @@ void AppSetPremiumForReview(bool premium) {
 }
 #endif
 
-bool SpotifyPremium() { return g.settings.plan == SpotifyPlan::Premium; }
+bool SpotifyPremium() { return EffectivePlan(g.settings) == SpotifyPlan::Premium; }
 
 namespace {
 
@@ -886,6 +887,8 @@ int RunApp(HINSTANCE inst, const AppOptions& options) {
     Log("start version=%s portable=%d hide_tray=%d", ADMUTIFY_VERSION_STR, IsPortable() ? 1 : 0, g.settings.hideTray ? 1 : 0);
     if (loaded.readFailed) Log("settings_read_failed err=%lu", loaded.readError);
     if (loaded.rewriteError) Log("settings_rewrite_failed err=%lu", loaded.rewriteError);
+    if (g.settings.planOverride != SpotifyPlan::Unknown)
+        Log("plan_override=%s detected=%s", PlanCode(g.settings.planOverride), PlanCode(g.settings.plan));
 
     // A report left over from a run that crashed again before showing it comes first, before anything can crash.
     CrashStartupBegin();

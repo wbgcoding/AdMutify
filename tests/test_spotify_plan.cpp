@@ -122,3 +122,45 @@ TEST(plan_is_no_settings_field) {
     CHECK(SettingsDiff(a, b) == 0);
     CHECK(ApplySettingsFields(a, b, kAllSettingsFields).plan == SpotifyPlan::Unknown);
 }
+
+TEST(plan_override_round_trip_and_rejects) {
+    Settings s;
+    CHECK(s.planOverride == SpotifyPlan::Unknown);
+    CHECK(FormatSettings(s).find("\r\nspotify_plan_override=auto\r\n") != std::string::npos);
+    Settings back;
+    for (SpotifyPlan p : {SpotifyPlan::Unknown, SpotifyPlan::Free, SpotifyPlan::Premium}) {
+        s.planOverride = p;
+        CHECK(ParseSettings(FormatSettings(s), back));
+        CHECK(back.planOverride == p);
+    }
+    CHECK(ParseSettings("version=2\r\nspotify_plan_override=free\r\n", back));
+    CHECK(back.planOverride == SpotifyPlan::Free);
+    CHECK(ParseSettings("version=2\r\nspotify_plan_override=unknown\r\n", back));
+    CHECK(back.planOverride == SpotifyPlan::Unknown);
+    CHECK(ParseSettings("version=2\r\nspotify_plan_override=gold\r\n", back));
+    CHECK(back.planOverride == SpotifyPlan::Unknown);
+}
+
+// The override wins over the detected plan; auto uses the detected one.
+TEST(plan_override_wins_over_detection) {
+    Settings s;
+    for (SpotifyPlan detected : {SpotifyPlan::Unknown, SpotifyPlan::Free, SpotifyPlan::Premium}) {
+        s.plan = detected;
+        s.planOverride = SpotifyPlan::Unknown;
+        CHECK(EffectivePlan(s) == detected);
+        s.planOverride = SpotifyPlan::Free;
+        CHECK(EffectivePlan(s) == SpotifyPlan::Free);
+        s.planOverride = SpotifyPlan::Premium;
+        CHECK(EffectivePlan(s) == SpotifyPlan::Premium);
+    }
+}
+
+// The override is chosen by the user: a change counts as a settings change and a reset sets it back to auto.
+TEST(plan_override_is_a_settings_field) {
+    Settings a;
+    Settings b;
+    b.planOverride = SpotifyPlan::Free;
+    CHECK(SettingsDiff(a, b) != 0);
+    CHECK(ApplySettingsFields(a, b, kAllSettingsFields).planOverride == SpotifyPlan::Free);
+    CHECK(Settings{}.planOverride == SpotifyPlan::Unknown);
+}
