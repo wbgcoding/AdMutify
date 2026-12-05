@@ -426,6 +426,46 @@ int RunMusicRadioTest() {
     return failures ? 1 : 0;
 }
 
+// "Show settings" under Premium focuses the ad choices: it must keep the chosen mode (focusing an unchecked auto
+// radio button clicks it) and leave the focus on a visible control.
+int RunPremiumShowTest() {
+    SetThemeOverride(1);
+    Settings s;
+    s.language = Language::English;
+    s.mode = Mode::Lower;
+    AppSetPremiumForReview(true);
+    AppUseInMemorySettings(s);
+    SetLanguage(s.language);
+    OpenSettingsWindow();
+    PumpFor(600);
+    HWND hwnd = SettingsWindowHandle();
+    if (!hwnd) return 2;
+    int failures = 0;
+    if (IsWindowVisible(GetDlgItem(hwnd, IDC_MODE_LOWER))) {
+        Print("the ad choices show before Show settings\n");
+        ++failures;
+    }
+    SetForegroundWindow(hwnd);
+    PostMessageW(GetDlgItem(hwnd, IDC_PREMIUM_SHOW), BM_CLICK, 0, 0);
+    PumpFor(800);
+    if (CurrentSettings().mode != Mode::Lower) {
+        Print("Show settings changed the mode\n");
+        ++failures;
+    }
+    if (SendMessageW(GetDlgItem(hwnd, IDC_MODE_LOWER), BM_GETCHECK, 0, 0) != BST_CHECKED) {
+        Print("the lower radio is not checked\n");
+        ++failures;
+    }
+    if (GetFocus() != GetDlgItem(hwnd, IDC_MODE_LOWER)) {
+        Print("the focus is not on the chosen mode\n");
+        ++failures;
+    }
+    DestroyWindow(hwnd);
+    PumpFor(100);
+    Print(failures ? "premium show test failed\n" : "premium show test ok\n");
+    return failures ? 1 : 0;
+}
+
 // True when the button's text fits inside it with half a line height of air on each side (hidden buttons pass).
 bool ButtonTextFits(HWND button) {
     if (!IsWindowVisible(button)) return true;
@@ -546,6 +586,7 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
     bool fitTest = false;
     bool comboTest = false;
     bool musicTest = false;
+    bool premiumShowTest = false;
     for (int i = 1; i < argc; ++i) {
         std::wstring_view a = argv[i];
         if (a == L"--review" && i + 1 < argc && std::wstring_view(argv[i + 1]) == L"ids") {
@@ -573,6 +614,8 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
             comboTest = true;
         } else if (a == L"--music-radio-test") {
             musicTest = true;
+        } else if (a == L"--premium-show-test") {
+            premiumShowTest = true;
         } else if (a == L"--crash-test") {
             crash = true;
         } else if (a == L"--crash-test-nothread") {
@@ -610,6 +653,13 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
         exitCode = RunComboKeysTest();
+        return true;
+    }
+
+    if (premiumShowTest) {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
+        exitCode = RunPremiumShowTest();
         return true;
     }
 
