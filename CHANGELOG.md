@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows Keep
 - `settings.ini` explains every setting with a short comment, so all of them can also be changed by hand.
 - After installing, "Start AdMutify" opens the settings window once, so you can see that it runs.
 
+### Changed
+- The status and ad count at the top of the tray menu are easier to read: semibold and nearly black (white in dark mode) instead of light grey, so they still stand apart from the entries you can click.
+
 ### Fixed
 - At 200% scaling on a 1080p screen the settings window fits the screen with all choices shown; before, its bottom edge was cut off.
 - Holding Enter on a button in the settings window clicks it only once, so a held Enter no longer confirms "Reset settings" by itself.

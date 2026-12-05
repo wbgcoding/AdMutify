@@ -611,6 +611,23 @@ int WrappedLines(HDC dc, HFONT font, int id, int width) {
     return std::max(1, static_cast<int>((rc.bottom - rc.top + tm.tmHeight - 1) / std::max<LONG>(tm.tmHeight, 1)));
 }
 
+// The narrowest width that shows a control's text in at most two lines, broken at a space.
+int TwoLineWidth(HDC dc, HFONT font, int id) {
+    wchar_t text[256];
+    const int len = GetWindowTextW(Ctl(id), text, static_cast<int>(std::size(text)));
+    HGDIOBJ old = SelectObject(dc, font);
+    auto width = [&](int from, int count) {
+        SIZE size{};
+        GetTextExtentPoint32W(dc, text + from, count, &size);
+        return static_cast<int>(size.cx);
+    };
+    int best = width(0, len);
+    for (int i = 0; i < len; ++i)
+        if (text[i] == L' ') best = std::min(best, std::max(width(0, i), width(i + 1, len - i - 1)));
+    SelectObject(dc, old);
+    return best;
+}
+
 // Width of the widest entry of a choice box.
 int WidestItem(HDC dc, HFONT font, const ComboDef& def) {
     HGDIOBJ old = SelectObject(dc, font);
@@ -759,8 +776,8 @@ SIZE Layout(Placement placement, int density = 0) {
                          indent + musicLabelW + u + musicItemsW + comboExtra,
                          mediaLabelW + u + mediaItemsW + comboExtra,
                          labelTextW + u + languageItemsW + comboExtra,
-                         // Premium: the hint and its button side by side on one line.
-                         SpotifyPremium() ? TextWidth(dc, w.font, IDC_PREMIUM_HINT) + u + premiumShowW : 0,
+                         // Premium: the hint, in two lines at most, beside its button.
+                         SpotifyPremium() ? TwoLineWidth(dc, w.font, IDC_PREMIUM_HINT) + ave + u / 2 + premiumShowW : 0,
                          // Footer: reset and close button side by side (the frame adds the card padding back).
                          std::max(12 * ave, resetTextW + 2 * u) + std::max(12 * ave, closeTextW + 2 * u) + u - 2 * pad});
     const int frame = 2 * pad + 2 * margin;

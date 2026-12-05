@@ -442,6 +442,19 @@ bool ButtonTextFits(HWND button) {
     return size.cx + size.cy <= rc.right;
 }
 
+// Lines of text a static control shows: its height in lines of its font.
+int ShownLines(HWND label) {
+    HDC dc = GetDC(label);
+    HGDIOBJ old = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(label, WM_GETFONT, 0, 0)));
+    TEXTMETRICW tm{};
+    GetTextMetricsW(dc, &tm);
+    SelectObject(dc, old);
+    ReleaseDC(label, dc);
+    RECT rc{};
+    GetClientRect(label, &rc);
+    return tm.tmHeight > 0 ? (rc.bottom + tm.tmHeight / 2) / tm.tmHeight : 0;
+}
+
 // With every row shown (music folder, video level) and the longest language, the settings window is scaled to 100, 125, 150,
 // 175 and 200 % as after a move to such a monitor. It must fit the work area with the Close button on screen, no
 // two visible controls may overlap and every button shows its whole text. Each case runs once more with Premium,
@@ -498,6 +511,10 @@ int RunFitTest(const std::wstring& outDir) {
                         ++failures;
                     }
                 }
+            }
+            if (premium && ShownLines(GetDlgItem(hwnd, IDC_PREMIUM_HINT)) > 2) {
+                Print(tag + "premium hint takes more than two lines\n");
+                ++failures;
             }
             for (int id : {IDC_PREMIUM_SHOW, IDC_MUSIC_PICK, IDC_RESET, IDC_CLOSE}) {
                 if (!ButtonTextFits(GetDlgItem(hwnd, id))) {

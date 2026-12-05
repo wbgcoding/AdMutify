@@ -25,6 +25,8 @@ int g_menuMode = 0;
 struct MenuLook {
     UINT dpi = 96;
     HFONT font = nullptr;
+    // Info lines (status, ad count): semibold, so they read well yet differ from the entries one can click.
+    HFONT infoFont = nullptr;
     // Outer width the menu should at least have (choice menus line up with their field).
     int minWidth = 0;
 };
@@ -48,9 +50,11 @@ COLORREF MenuHot() {
     if (IsHighContrast()) return GetSysColor(COLOR_HIGHLIGHT);
     return MenuDark() ? RGB(0x3D, 0x3D, 0x3D) : RGB(0xE9, 0xE9, 0xE9);
 }
+// Greyed items are the info lines: a little softer than the entries, but far from the faint grey of a disabled
+// entry (about 10.6:1 against the menu background, light and dark).
 COLORREF MenuText(bool disabled, bool hot) {
     if (IsHighContrast()) return GetSysColor(disabled ? COLOR_GRAYTEXT : (hot ? COLOR_HIGHLIGHTTEXT : COLOR_MENUTEXT));
-    if (disabled) return MenuDark() ? RGB(0x9D, 0x9D, 0x9D) : RGB(0x6E, 0x6E, 0x6E);
+    if (disabled) return MenuDark() ? RGB(0xE0, 0xE0, 0xE0) : RGB(0x3B, 0x3B, 0x3B);
     return MenuDark() ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x1A, 0x1A, 0x1A);
 }
 COLORREF MenuLine() {
@@ -73,6 +77,16 @@ void PrepareMenuLook(UINT dpi, int minWidth) {
     SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0, g_look.dpi);
     if (g_look.font) DeleteObject(g_look.font);
     g_look.font = CreateFontIndirectW(&ncm.lfMenuFont);
+    LOGFONTW info = ncm.lfMenuFont;
+    info.lfWeight = FW_SEMIBOLD;
+    if (g_look.infoFont) DeleteObject(g_look.infoFont);
+    g_look.infoFont = CreateFontIndirectW(&info);
+}
+
+// Greyed items are info lines and use their own font.
+HFONT ItemFont(HMENU menu, UINT id) {
+    const UINT state = GetMenuState(menu, id, MF_BYCOMMAND);
+    return state != static_cast<UINT>(-1) && (state & MF_GRAYED) && g_look.infoFont ? g_look.infoFont : g_look.font;
 }
 
 // Left column holds the check mark, so every label starts at the same x.
@@ -127,7 +141,7 @@ bool TrayMenuMeasure(MEASUREITEMSTRUCT* mi) {
         return true;
     }
     HDC dc = CreateCompatibleDC(nullptr);
-    HGDIOBJ old = SelectObject(dc, g_look.font);
+    HGDIOBJ old = SelectObject(dc, ItemFont(reinterpret_cast<HMENU>(mi->itemData), mi->itemID));
     TEXTMETRICW tm{};
     GetTextMetricsW(dc, &tm);
     std::wstring text = ItemText(reinterpret_cast<HMENU>(mi->itemData), mi->itemID);
@@ -185,7 +199,7 @@ bool TrayMenuDraw(const DRAWITEMSTRUCT* di) {
         DeleteObject(pen);
     }
     std::wstring text = ItemText(reinterpret_cast<HMENU>(di->itemData), di->itemID);
-    HGDIOBJ oldFont = SelectObject(dc, g_look.font);
+    HGDIOBJ oldFont = SelectObject(dc, disabled && g_look.infoFont ? g_look.infoFont : g_look.font);
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, fg);
     RECT tr{rc.left + MenuTextLeft(), rc.top, rc.right - MenuScale(8), rc.bottom};
@@ -308,6 +322,10 @@ void Tray::Show() {
 
 void Tray::Hide() {
     // The menu font is rebuilt on every menu, so dropping it here is safe.
+    if (g_look.infoFont) {
+        DeleteObject(g_look.infoFont);
+        g_look.infoFont = nullptr;
+    }
     if (g_look.font) {
         DeleteObject(g_look.font);
         g_look.font = nullptr;
