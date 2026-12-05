@@ -1162,6 +1162,22 @@ std::wstring PickMusicPath(AdMusic mode, const std::wstring& current) {
     return result;
 }
 
+// The mode radio that is checked. Focusing an unchecked auto radio button makes it send BN_CLICKED, which
+// would choose that mode.
+HWND CheckedModeRadio() {
+    const Mode m = CurrentSettings().mode;
+    return Ctl(m == Mode::Lower ? IDC_MODE_LOWER : m == Mode::Music ? IDC_MODE_MUSIC : IDC_MODE_MUTE);
+}
+
+// Swaps the ad choices and the Premium hint after a plan change. The swap may hide the control that had the
+// keyboard focus (an ad choice, or the Show settings button); keys must not reach a hidden control.
+void ApplyPlanLayout() {
+    Layout(Placement::KeepFit);
+    HWND focus = GetFocus();
+    if (focus && IsChild(w.hwnd, focus) && !IsWindowVisible(focus))
+        SetFocus(IsWindowVisible(Ctl(IDC_PREMIUM_SHOW)) ? Ctl(IDC_PREMIUM_SHOW) : CheckedModeRadio());
+}
+
 void OnCommand(int id, int code) {
     if (w.loading) return;
     Settings s = CurrentSettings();
@@ -1249,7 +1265,7 @@ void OnCommand(int id, int code) {
             if (code == BN_CLICKED) {
                 w.premiumExpanded = true;
                 Layout(Placement::KeepFit);
-                SetFocus(Ctl(IDC_MODE_MUTE));
+                SetFocus(CheckedModeRadio());
             }
             break;
         case IDC_MUSIC_PICK:
@@ -1999,6 +2015,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_SYSCOLORCHANGE:
         case WM_DWMCOLORIZATIONCOLORCHANGED: RefreshTheme(); return 0;
+        case WM_SIZE:
+            if (wParam == SIZE_RESTORED && SpotifyPremium() != w.premiumShown) ApplyPlanLayout();
+            break;
         case WM_ACTIVATE:
             if (LOWORD(wParam) == WA_INACTIVE) DisarmReset();
             break;
@@ -2070,15 +2089,8 @@ void SettingsWindowUpdateStatus() {
     if (!w.hwnd) return;
     UpdateStatusText();
     // A plan change swaps the ad choices and the Premium hint.
-    if (SpotifyPremium() != w.premiumShown) {
-        Layout(Placement::KeepFit);
-        // The swap may hide the control that had the keyboard focus (an ad choice, or the Show settings button).
-        HWND focus = GetFocus();
-        if (focus && IsChild(w.hwnd, focus) && !IsWindowVisible(focus)) {
-            const int next = IsWindowVisible(Ctl(IDC_PREMIUM_SHOW)) ? IDC_PREMIUM_SHOW : IDC_MODE_MUTE;
-            SetFocus(Ctl(next));
-        }
-    }
+    // A minimized window is laid out when it is restored (WM_SIZE): its rectangle is the parking spot now.
+    if (SpotifyPremium() != w.premiumShown && !IsIconic(w.hwnd)) ApplyPlanLayout();
     // The tray menu can hide the icon while the window is open.
     SendMessageW(Ctl(IDC_HIDETRAY), BM_SETCHECK, CurrentSettings().hideTray ? BST_CHECKED : BST_UNCHECKED, 0);
 }
