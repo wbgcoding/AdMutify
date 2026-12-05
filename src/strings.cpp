@@ -23,7 +23,6 @@ constexpr const wchar_t* kEn[] = {
     L"Settings",                                                                       // MenuSettings
     L"Exit",                                                                            // MenuExit
     L"Hide from tray",  // MenuHideTray
-    L"AdMutify Settings",                                                               // SettingsTitle
     L"Ads muted",  // AdsMutedCaption
     L"On",  // ToggleOn
     L"Off",  // ToggleOff
@@ -88,7 +87,6 @@ constexpr const wchar_t* kDe[] = {
     L"Einstellungen",                                                                  // MenuSettings
     L"Beenden",                                                                         // MenuExit
     L"Im Tray ausblenden",  // MenuHideTray
-    L"AdMutify Einstellungen",                                                          // SettingsTitle
     L"Werbungen stummgeschaltet",  // AdsMutedCaption
     L"An",  // ToggleOn
     L"Aus",  // ToggleOff
@@ -159,7 +157,6 @@ constexpr const wchar_t* kEs[] = {  // Spanish
     L"Configuración",  // MenuSettings
     L"Salir",  // MenuExit
     L"Ocultar del área de notificación",  // MenuHideTray
-    L"Configuración de AdMutify",  // SettingsTitle
     L"Anuncios silenciados",  // AdsMutedCaption
     L"Encendido",  // ToggleOn
     L"Apagado",  // ToggleOff
@@ -225,7 +222,6 @@ constexpr const wchar_t* kPt[] = {  // Brazilian Portuguese
     L"Configurações",  // MenuSettings
     L"Sair",  // MenuExit
     L"Ocultar da área de notificação",  // MenuHideTray
-    L"Configurações do AdMutify",  // SettingsTitle
     L"Anúncios silenciados",  // AdsMutedCaption
     L"Ligado",  // ToggleOn
     L"Desligado",  // ToggleOff
@@ -291,7 +287,6 @@ constexpr const wchar_t* kIt[] = {  // Italian
     L"Impostazioni",  // MenuSettings
     L"Esci",  // MenuExit
     L"Nascondi dall'area di notifica",  // MenuHideTray
-    L"Impostazioni di AdMutify",  // SettingsTitle
     L"Pubblicità silenziate",  // AdsMutedCaption
     L"Acceso",  // ToggleOn
     L"Spento",  // ToggleOff
@@ -357,7 +352,6 @@ constexpr const wchar_t* kNl[] = {  // Dutch
     L"Instellingen",  // MenuSettings
     L"Afsluiten",  // MenuExit
     L"Pictogram in het systeemvak verbergen",  // MenuHideTray
-    L"Instellingen voor AdMutify",  // SettingsTitle
     L"Advertenties gedempt",  // AdsMutedCaption
     L"Aan",  // ToggleOn
     L"Uit",  // ToggleOff
@@ -423,7 +417,6 @@ constexpr const wchar_t* kPl[] = {  // Polish
     L"Ustawienia",  // MenuSettings
     L"Zakończ",  // MenuExit
     L"Ukryj ikonę w obszarze powiadomień",  // MenuHideTray
-    L"Ustawienia AdMutify",  // SettingsTitle
     L"Wyciszone reklamy",  // AdsMutedCaption
     L"Włączone",  // ToggleOn
     L"Wyłączone",  // ToggleOff
@@ -489,7 +482,6 @@ constexpr const wchar_t* kTr[] = {  // Turkish
     L"Ayarlar",  // MenuSettings
     L"Çıkış",  // MenuExit
     L"Bildirim alanından gizle",  // MenuHideTray
-    L"AdMutify Ayarları",  // SettingsTitle
     L"Sessize alınan reklamlar",  // AdsMutedCaption
     L"Açık",  // ToggleOn
     L"Kapalı",  // ToggleOff
@@ -555,7 +547,6 @@ constexpr const wchar_t* kJa[] = {  // Japanese
     L"設定",  // MenuSettings
     L"終了",  // MenuExit
     L"通知領域から隠す",  // MenuHideTray
-    L"AdMutify の設定",  // SettingsTitle
     L"ミュートした広告",  // AdsMutedCaption
     L"オン",  // ToggleOn
     L"オフ",  // ToggleOff
@@ -621,7 +612,6 @@ constexpr const wchar_t* kZh[] = {  // Simplified Chinese
     L"设置",  // MenuSettings
     L"退出",  // MenuExit
     L"从通知区域隐藏",  // MenuHideTray
-    L"AdMutify 设置",  // SettingsTitle
     L"已静音的广告",  // AdsMutedCaption
     L"开",  // ToggleOn
     L"关",  // ToggleOff

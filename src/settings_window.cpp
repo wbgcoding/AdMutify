@@ -547,7 +547,7 @@ void UpdateStatusText() {
 }
 
 void ApplyTexts() {
-    SetWindowTextW(w.hwnd, Str(StrId::SettingsTitle));
+    SetWindowTextW(w.hwnd, L"AdMutify");
     UpdateCounterText();
     UpdateStatusText();
     SetText(IDC_ADS_CAPTION, Str(StrId::AdsMutedCaption));
@@ -1084,7 +1084,7 @@ void OnReset() {
         return;
     }
     DisarmReset();
-    if (!SetAutostart(false)) MessageBoxW(w.hwnd, Str(StrId::ErrAutostart), Str(StrId::SettingsTitle), MB_OK | MB_ICONWARNING);
+    if (!SetAutostart(false)) MessageBoxW(w.hwnd, Str(StrId::ErrAutostart), L"AdMutify", MB_OK | MB_ICONWARNING);
     CommitSettings(Settings{}, true);
     ApplyTexts();
     LoadFromSettings();
@@ -1148,7 +1148,7 @@ std::wstring PickMusicPath(AdMusic mode, const std::wstring& current) {
             break;
         const std::wstring text =
             FormatText(Str(StrId::ErrMusicEmpty), MusicTypeList(ResolveLanguage(CurrentSettings().language)).c_str());
-        MessageBoxW(w.hwnd, text.c_str(), Str(StrId::SettingsTitle), MB_OK | MB_ICONWARNING);
+        MessageBoxW(w.hwnd, text.c_str(), L"AdMutify", MB_OK | MB_ICONWARNING);
         result.clear();
     }
     w.picker = nullptr;
@@ -1170,7 +1170,7 @@ void OnCommand(int id, int code) {
             if (code == BN_CLICKED) {
                 bool want = SendMessageW(Ctl(id), BM_GETCHECK, 0, 0) == BST_CHECKED;
                 if (!SetAutostart(want)) {
-                    MessageBoxW(w.hwnd, Str(StrId::ErrAutostart), Str(StrId::SettingsTitle), MB_OK | MB_ICONWARNING);
+                    MessageBoxW(w.hwnd, Str(StrId::ErrAutostart), L"AdMutify", MB_OK | MB_ICONWARNING);
                     SendMessageW(Ctl(id), BM_SETCHECK, IsAutostartEnabled() ? BST_CHECKED : BST_UNCHECKED, 0);
                 }
             }

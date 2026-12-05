@@ -20,7 +20,6 @@ enum class StrId {
     MenuSettings,
     MenuExit,
     MenuHideTray,
-    SettingsTitle,
     AdsMutedCaption,
     ToggleOn,
     ToggleOff,
