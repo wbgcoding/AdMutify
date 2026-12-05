@@ -67,6 +67,8 @@ struct Win {
     ULONGLONG ignoreClickUntil = 0;
     int ignoreClickId = 0;
     RECT cards[4]{};
+    // The layout shows the Premium hint instead of the ad choices.
+    bool premiumShown = false;
     // Rolling counter: the number shown, the one it rolls away from and when the roll started (0 = still).
     std::wstring countText;
     std::wstring countFrom;
@@ -266,6 +268,7 @@ void MakeFonts() {
             SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(id == IDC_GROUP_ADS ? w.headFont : id == IDC_ADS_COUNT ? w.bigFont : w.font), TRUE);
     SendMessageW(Ctl(IDC_ADS_CAPTION), WM_SETFONT, reinterpret_cast<WPARAM>(w.font), TRUE);
     SendMessageW(Ctl(IDC_STATUS), WM_SETFONT, reinterpret_cast<WPARAM>(w.font), TRUE);
+    SendMessageW(Ctl(IDC_PREMIUM_HINT), WM_SETFONT, reinterpret_cast<WPARAM>(w.font), TRUE);
     SendMessageW(Ctl(IDC_ENABLED), WM_SETFONT, reinterpret_cast<WPARAM>(w.font), TRUE);
     if (w.tip) {
         SendMessageW(w.tip, WM_SETFONT, reinterpret_cast<WPARAM>(w.font), TRUE);
@@ -306,6 +309,8 @@ void CreateControls() {
     SetWindowSubclass(Make(L"STATIC", IDC_ADS_COUNT, SS_CENTER | SS_NOPREFIX), CounterProc, 1, 0);
     Make(L"STATIC", IDC_ADS_CAPTION, SS_CENTER | SS_CENTERIMAGE | SS_NOPREFIX);
     Make(L"STATIC", IDC_GROUP_ADS, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
+    // Shown instead of the ad choices while Spotify runs a Premium account.
+    Make(L"STATIC", IDC_PREMIUM_HINT, SS_LEFT | SS_NOPREFIX);
     Make(L"BUTTON", IDC_MODE_MUTE, BS_AUTORADIOBUTTON | BS_MULTILINE | WS_GROUP | WS_TABSTOP);
     Make(L"BUTTON", IDC_MODE_LOWER, BS_AUTORADIOBUTTON);
     Make(L"BUTTON", IDC_MODE_MUSIC, BS_AUTORADIOBUTTON | BS_MULTILINE);
@@ -533,7 +538,8 @@ void UpdateStatusText() {
     const bool enabled = CurrentSettings().enabled;
     SetTextIfChanged(IDC_ENABLED, Str(enabled ? StrId::ToggleOn : StrId::ToggleOff));
     // Before the first state check (review shots) there is no status yet.
-    SetTextIfChanged(IDC_STATUS, CurrentStatus().empty() ? Str(StrId::StatusActive) : CurrentStatus().c_str());
+    SetTextIfChanged(IDC_STATUS, CurrentStatus().empty() ? Str(SpotifyPremium() ? StrId::StatusPremium : StrId::StatusActive)
+                                                        : CurrentStatus().c_str());
 }
 
 void ApplyTexts() {
@@ -554,6 +560,7 @@ void ApplyTexts() {
         }
     }
     SetText(IDC_GROUP_ADS, Str(StrId::GroupAds));
+    SetText(IDC_PREMIUM_HINT, Str(StrId::PremiumHint));
     SetText(IDC_MODE_MUTE, Str(StrId::ModeMute));
     SetText(IDC_MODE_LOWER, Str(StrId::ModeLower));
     SetText(IDC_PERCENT, Str(StrId::ModeLower));
@@ -626,9 +633,11 @@ enum class Placement { Center, KeepFit, Keep };
 // Center: middle of the monitor under the cursor. KeepFit: same top-left, pulled back into the monitor the window is
 // on. Keep: same top-left untouched, used after a DPI change where Windows already chose the spot; pulling the window
 // back there would move it to the old monitor and flip the scaling again.
-// density 0 is the normal layout; 1 and 2 tighten rows and gaps step by step while the window is taller than the
+// density 0 is the normal layout; 1 to 3 tighten rows and gaps step by step while the window is taller than the
 // monitor's work area (high scaling, large text, small screens).
-constexpr int kMaxDensity = 2;
+constexpr int kMaxDensity = 3;
+// From this density on the choice boxes, headings and the version line drop their extra height.
+constexpr int kCompactDensity = 2;
 // Shows or hides a row control (not while measuring).
 void ShowRow(int id, bool show) {
     if (!g_measuring) ShowWindow(Ctl(id), show ? SW_SHOWNOACTIVATE : SW_HIDE);
@@ -640,8 +649,8 @@ SIZE Layout(Placement placement, int density = 0) {
     // WM_SETREDRAW TRUE on a hidden window makes it visible (while still being created, before the theme is set).
     const bool pauseRedraw = !g_measuring && IsWindowVisible(w.hwnd) != FALSE;
     if (pauseRedraw) SendMessageW(w.hwnd, WM_SETREDRAW, FALSE, 0);
-    if (!g_measuring && g_tallCombos != (density < kMaxDensity)) {
-        g_tallCombos = density < kMaxDensity;
+    if (!g_measuring && g_tallCombos != (density < kCompactDensity)) {
+        g_tallCombos = density < kCompactDensity;
         SetComboHeights();
     }
     HDC dc = GetDC(w.hwnd);
@@ -672,13 +681,14 @@ SIZE Layout(Placement placement, int density = 0) {
 
     const int u = tm.tmHeight;
     const int ave = tm.tmAveCharWidth;
-    // Per density: row height, outer margin, card padding and the gaps between cards, in quarters or sixths of u.
-    static constexpr int kRowQ[] = {8, 7, 6};
-    static constexpr int kMarginQ[] = {5, 4, 3};
-    static constexpr int kVpadSixths[] = {4, 3, 2};
-    static constexpr int kCardGapQ[] = {3, 2, 1};
-    static constexpr int kSectionGapQ[] = {4, 3, 2};
-    const int rowH = u * kRowQ[density] / 4;
+    // Per density: row height in eighths of u, outer margin, card padding and the gaps between cards in quarters or
+    // sixths of u.
+    static constexpr int kRowE[] = {16, 14, 12, 11};
+    static constexpr int kMarginQ[] = {5, 4, 3, 2};
+    static constexpr int kVpadSixths[] = {4, 3, 2, 1};
+    static constexpr int kCardGapQ[] = {3, 2, 1, 1};
+    static constexpr int kSectionGapQ[] = {4, 3, 2, 1};
+    const int rowH = u * kRowE[density] / 8;
     const int margin = u * kMarginQ[density] / 4;
     const int pad = u;
     const int vpad = u * kVpadSixths[density] / 6;
@@ -759,6 +769,8 @@ SIZE Layout(Placement placement, int density = 0) {
     const int hideTrayH = wrapRowH(IDC_HIDETRAY);
     const int muteH = wrapRowH(IDC_MODE_MUTE);
     const int musicH = wrapRowH(IDC_MODE_MUSIC);
+    const bool premium = SpotifyPremium();
+    const int hintH = premium ? wrapRowH(IDC_PREMIUM_HINT) : 0;
     ReleaseDC(w.hwnd, dc);
     int y = u / 3;
 
@@ -781,7 +793,7 @@ SIZE Layout(Placement placement, int density = 0) {
     }
 
     // Section heading and card 1: what happens during an ad.
-    const int headH = density == kMaxDensity ? u * 5 / 4 : u * 3 / 2;
+    const int headH = density >= kCompactDensity ? u * 5 / 4 : u * 3 / 2;
     Place(IDC_GROUP_ADS, margin + u / 4, y, cardW - u / 4, headH);
     y += headH + u / 3;
     w.cards[0] = {margin, y, margin + cardW, 0};
@@ -799,7 +811,7 @@ SIZE Layout(Placement placement, int density = 0) {
     // Height of a choice box: its window, or while measuring the field SetComboHeights would set plus its frame.
     auto comboHeight = [&](int comboId) {
         if (g_measuring) {
-            const bool tall = density < kMaxDensity && (comboId == IDC_MEDIA || comboId == IDC_LANGUAGE);
+            const bool tall = density < kCompactDensity && (comboId == IDC_MEDIA || comboId == IDC_LANGUAGE);
             return u + (tall ? Scale(10) : 2) + g_measureComboFrame;
         }
         RECT comboRc{};
@@ -814,22 +826,34 @@ SIZE Layout(Placement placement, int density = 0) {
         Place(comboId, x0 + innerW - comboW, y, comboW, rowH * 5);
         Place(comboId, x0 + innerW - comboW, y + (rowHeight - comboHeight(comboId)) / 2, comboW, rowH * 5);
     };
-    Place(IDC_MODE_MUTE, x0, y, innerW, muteH);
-    y += muteH;
+    // A Premium account plays no ads: one hint replaces the ad choices, which keep their values.
+    if (!g_measuring) w.premiumShown = premium;
+    ShowRow(IDC_PREMIUM_HINT, premium);
+    for (int id : {IDC_MODE_MUTE, IDC_MODE_LOWER, IDC_MODE_MUSIC}) ShowRow(id, !premium);
+    if (premium) {
+        // Top-aligned text: the third of a line the row height adds above the lines centres them.
+        Place(IDC_PREMIUM_HINT, x0, y + u / 3, innerW - indent - u, hintH - u / 3);
+        y += hintH;
+    } else {
+        Place(IDC_MODE_MUTE, x0, y, innerW, muteH);
+        y += muteH;
+    }
     {
         // The level slider exists only while "lower" is chosen.
-        const bool show = SendMessageW(Ctl(IDC_MODE_LOWER), BM_GETCHECK, 0, 0) == BST_CHECKED;
+        const bool show = !premium && SendMessageW(Ctl(IDC_MODE_LOWER), BM_GETCHECK, 0, 0) == BST_CHECKED;
         Place(IDC_MODE_LOWER, x0, y, show ? lowerW : innerW, rowH);
         Place(IDC_PERCENT, x0 + lowerW, y, innerW - lowerW - valW, rowH);
         Place(IDC_PERCENT_VALUE, x0 + innerW - valW, y, valW, rowH);
         for (int id : {IDC_PERCENT, IDC_PERCENT_VALUE}) ShowRow(id, show);
-        y += rowH;
+        if (!premium) y += rowH;
     }
-    Place(IDC_MODE_MUSIC, x0, y, innerW, musicH);
-    y += musicH;
+    if (!premium) {
+        Place(IDC_MODE_MUSIC, x0, y, innerW, musicH);
+        y += musicH;
+    }
     {
         // Source, path and volume exist only while the music radio is selected.
-        const bool show = MusicRowsShown();
+        const bool show = !premium && MusicRowsShown();
         placeCombo(indent, IDC_MUSIC_LABEL, IDC_MUSIC, musicLabelW, musicItemsW, rowH);
         for (int id : {IDC_MUSIC_LABEL, IDC_MUSIC}) ShowRow(id, show);
         if (show) y += rowH;
@@ -874,7 +898,7 @@ SIZE Layout(Placement placement, int density = 0) {
     y += sectionGap;
 
     // Footer: version, reset link, close button.
-    const int editH = density == kMaxDensity ? u * 5 / 4 : u * 3 / 2;
+    const int editH = density >= kCompactDensity ? u * 5 / 4 : u * 3 / 2;
     Place(IDC_VERSION, margin, y, cardW, editH);
     y += editH + u / 2;
     const int closeW = std::max(12 * ave, closeTextW + 2 * u);
@@ -2002,6 +2026,8 @@ void SettingsWindowReload() {
 void SettingsWindowUpdateStatus() {
     if (!w.hwnd) return;
     UpdateStatusText();
+    // A plan change swaps the ad choices and the Premium hint.
+    if (SpotifyPremium() != w.premiumShown) Layout(Placement::KeepFit);
     // The tray menu can hide the icon while the window is open.
     SendMessageW(Ctl(IDC_HIDETRAY), BM_SETCHECK, CurrentSettings().hideTray ? BST_CHECKED : BST_UNCHECKED, 0);
 }

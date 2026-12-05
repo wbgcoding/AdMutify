@@ -68,6 +68,7 @@ enum class StrId {
     CrashOpenLogs,
     // Tray menu, the line above the status, with the compact count (FormatCountShort).
     TrayAdsCount,
+    PremiumHint,
     Count
 };
 

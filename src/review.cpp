@@ -521,6 +521,8 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
             g_menuHoldMs = static_cast<UINT>(std::wcstoul(argv[++i], nullptr, 10));
         } else if (a == L"--dpi-test") {
             dpiTest = true;
+        } else if (a == L"--premium") {
+            AppSetPremiumForReview(true);
         } else if (a == L"--fit-test") {
             fitTest = true;
         } else if (a == L"--combo-keys-test") {

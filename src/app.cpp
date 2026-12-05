@@ -662,7 +662,11 @@ void AppUseInMemorySettings(const Settings& settings) {
     g.inMemory = true;
     SetLanguage(settings.language);
 }
+
+void AppSetPremiumForReview(bool premium) { g.plan = premium ? SpotifyPlan::Premium : SpotifyPlan::Unknown; }
 #endif
+
+bool SpotifyPremium() { return g.plan == SpotifyPlan::Premium; }
 
 namespace {
 
