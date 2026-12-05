@@ -10,7 +10,7 @@ All notable changes to this project are documented here. The format follows Keep
 - After installing, "Start AdMutify" opens the settings window once, so you can see that it runs.
 
 ### Changed
-- The status and ad count at the top of the tray menu are easier to read: a dark grey (light grey in dark mode) instead of the faint grey, in the same font as the entries, so they still stand apart from the entries you can click.
+- The tray menu no longer shows the ad count; the settings window still does. The status line at its top reads like the entries instead of the faint grey, and it only lacks the hover highlight.
 - The settings window title is just "AdMutify".
 
 ### Fixed

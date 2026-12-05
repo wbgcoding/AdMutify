@@ -501,8 +501,7 @@ void Shutdown(bool endSession = false) {
 }
 
 void ShowTrayMenu(POINT pt) {
-    const std::wstring count = FormatText(Str(StrId::TrayAdsCount), FormatCountShort(StatsAdsMuted()).c_str());
-    UINT cmd = g.tray.ShowMenu(pt, g.settings.enabled, g.status, count.c_str());
+    UINT cmd = g.tray.ShowMenu(pt, g.settings.enabled, g.status);
     switch (cmd) {
         case IDM_TRAY_ENABLED: {
             Settings s = g.settings;

@@ -366,15 +366,13 @@ TEST(tray_menu_draw_fills_the_item_background) {
     FollowSystem();
 }
 
-TEST(tray_menu_count_line_above_status) {
+TEST(tray_menu_starts_with_the_status_line) {
     SetLanguage(Language::English);
-    HMENU menu = BuildTrayMenu(true, L"Ad: muted", L"Ads: 12K");
-    // Its own greyed line first, the status unchanged below it.
-    CHECK(GetMenuItemCount(menu) == 8);
-    CHECK(GetMenuItemID(menu, 0) == IDM_TRAY_COUNT);
-    CHECK(GetMenuItemID(menu, 1) == IDM_TRAY_STATUS);
-    CHECK(ItemString(menu, IDM_TRAY_COUNT) == L"Ads: 12K");
+    HMENU menu = BuildTrayMenu(true, L"Ad: muted");
+    // No ad count line: the greyed status is the first item.
+    CHECK(GetMenuItemCount(menu) == 7);
+    CHECK(GetMenuItemID(menu, 0) == IDM_TRAY_STATUS);
     CHECK(ItemString(menu, IDM_TRAY_STATUS) == L"Ad: muted");
-    CHECK((ItemState(menu, IDM_TRAY_COUNT) & MFS_GRAYED) != 0);
+    CHECK((ItemState(menu, IDM_TRAY_STATUS) & MFS_GRAYED) != 0);
     DestroyTrayMenu(menu);
 }

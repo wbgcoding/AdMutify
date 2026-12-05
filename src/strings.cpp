@@ -68,7 +68,6 @@ constexpr const wchar_t* kEn[] = {
     L"Spotify's volume could not be restored. Check it in the Windows volume mixer. If this keeps happening, send the details to the developer.",  // CrashBodyNotRestored
     L"Copy details",                                                                    // CrashCopy
     L"Open log folder",                                                                 // CrashOpenLogs
-    L"Ads: %s",  // TrayAdsCount
     L"Spotify Premium plays no ads",  // PremiumHint
     L"Show settings",  // PremiumShowSettings
 };
@@ -132,7 +131,6 @@ constexpr const wchar_t* kDe[] = {
     L"Die Spotify-Lautstärke konnte nicht wiederhergestellt werden. Prüfe sie im Lautstärkemixer von Windows. Passiert das öfter, schick die Details an den Entwickler.",  // CrashBodyNotRestored
     L"Details kopieren",                                                                // CrashCopy
     L"Log-Ordner öffnen",                                                          // CrashOpenLogs
-    L"Werbungen: %s",  // TrayAdsCount
     L"Spotify Premium spielt keine Werbung",  // PremiumHint
     L"Einstellungen anzeigen",  // PremiumShowSettings
 };
@@ -202,7 +200,6 @@ constexpr const wchar_t* kEs[] = {  // Spanish
     L"No se pudo restaurar el volumen de Spotify. Revísalo en el mezclador de volumen de Windows. Si esto sigue ocurriendo, envía los detalles al desarrollador.",  // CrashBodyNotRestored
     L"Copiar detalles",  // CrashCopy
     L"Abrir carpeta de registros",  // CrashOpenLogs
-    L"Anuncios: %s",  // TrayAdsCount
     L"Spotify Premium no tiene anuncios",  // PremiumHint
     L"Mostrar ajustes",  // PremiumShowSettings
 };
@@ -267,7 +264,6 @@ constexpr const wchar_t* kPt[] = {  // Brazilian Portuguese
     L"Não foi possível restaurar o volume do Spotify. Verifique-o no mixer de volume do Windows. Se isso continuar acontecendo, envie os detalhes ao desenvolvedor.",  // CrashBodyNotRestored
     L"Copiar detalhes",  // CrashCopy
     L"Abrir pasta de logs",  // CrashOpenLogs
-    L"Anúncios: %s",  // TrayAdsCount
     L"O Spotify Premium não tem anúncios",  // PremiumHint
     L"Mostrar configurações",  // PremiumShowSettings
 };
@@ -332,7 +328,6 @@ constexpr const wchar_t* kIt[] = {  // Italian
     L"Non è stato possibile ripristinare il volume di Spotify. Controllalo nel mixer volume di Windows. Se il problema persiste, invia i dettagli allo sviluppatore.",  // CrashBodyNotRestored
     L"Copia dettagli",  // CrashCopy
     L"Apri cartella dei log",  // CrashOpenLogs
-    L"Annunci: %s",  // TrayAdsCount
     L"Spotify Premium non ha pubblicità",  // PremiumHint
     L"Mostra impostazioni",  // PremiumShowSettings
 };
@@ -397,7 +392,6 @@ constexpr const wchar_t* kNl[] = {  // Dutch
     L"Het volume van Spotify kon niet worden hersteld. Controleer het in de volumemixer van Windows. Als dit blijft gebeuren, stuur je de details naar de ontwikkelaar.",  // CrashBodyNotRestored
     L"Details kopiëren",  // CrashCopy
     L"Map met logboeken openen",  // CrashOpenLogs
-    L"Advertenties: %s",  // TrayAdsCount
     L"Spotify Premium speelt geen advertenties",  // PremiumHint
     L"Instellingen tonen",  // PremiumShowSettings
 };
@@ -462,7 +456,6 @@ constexpr const wchar_t* kPl[] = {  // Polish
     L"Nie udało się przywrócić głośności Spotify. Sprawdź ją w mikserze głośności systemu Windows. Jeśli problem się powtarza, wyślij szczegóły deweloperowi.",  // CrashBodyNotRestored
     L"Kopiuj szczegóły",  // CrashCopy
     L"Otwórz folder dzienników",  // CrashOpenLogs
-    L"Reklamy: %s",  // TrayAdsCount
     L"Spotify Premium nie ma reklam",  // PremiumHint
     L"Pokaż ustawienia",  // PremiumShowSettings
 };
@@ -527,7 +520,6 @@ constexpr const wchar_t* kTr[] = {  // Turkish
     L"Spotify'ın ses düzeyi geri yüklenemedi. Windows ses karıştırıcısında kontrol edin. Bu durum devam ederse ayrıntıları geliştiriciye gönderin.",  // CrashBodyNotRestored
     L"Ayrıntıları kopyala",  // CrashCopy
     L"Günlük klasörünü aç",  // CrashOpenLogs
-    L"Reklamlar: %s",  // TrayAdsCount
     L"Spotify Premium reklam çalmaz",  // PremiumHint
     L"Ayarları göster",  // PremiumShowSettings
 };
@@ -592,7 +584,6 @@ constexpr const wchar_t* kJa[] = {  // Japanese
     L"Spotify の音量を元に戻せませんでした。Windows の音量ミキサーで確認してください。この問題が繰り返し発生する場合は、詳細を開発者に送信してください。",  // CrashBodyNotRestored
     L"詳細をコピー",  // CrashCopy
     L"ログ フォルダーを開く",  // CrashOpenLogs
-    L"広告: %s",  // TrayAdsCount
     L"Spotify Premium では広告は流れません",  // PremiumHint
     L"設定を表示",  // PremiumShowSettings
 };
@@ -657,7 +648,6 @@ constexpr const wchar_t* kZh[] = {  // Simplified Chinese
     L"无法恢复 Spotify 音量。请在 Windows 音量合成器中检查。如果此问题持续发生，请将详细信息发送给开发者。",  // CrashBodyNotRestored
     L"复制详细信息",  // CrashCopy
     L"打开日志文件夹",  // CrashOpenLogs
-    L"广告：%s",  // TrayAdsCount
     L"Spotify Premium 不播放广告",  // PremiumHint
     L"显示设置",  // PremiumShowSettings
 };
@@ -740,10 +730,10 @@ NumberSeparators SeparatorsFor(Language language) {
         case Language::Portuguese:
         case Language::Italian:
         case Language::Dutch:
-        case Language::Turkish: return {L".", L","};
+        case Language::Turkish: return {L"."};
         // Polish groups with a space; the non-breaking one keeps a number on one line.
-        case Language::Polish: return {L"\u00A0", L","};
-        default: return {L",", L"."};
+        case Language::Polish: return {L"\u00A0"};
+        default: return {L","};
     }
 }
 
@@ -757,23 +747,7 @@ std::wstring GroupDigits(uint64_t n, const wchar_t* thousands) {
     return out;
 }
 
-std::wstring CompactCount(uint64_t n, NumberSeparators separators) {
-    if (n < 10000) return GroupDigits(n, separators.thousands);
-    if (n < 1000000) return std::to_wstring(n / 1000) + L"K";
-    // Rounded down, so the short form never shows more ads than were muted.
-    auto scaled = [&](uint64_t unit, const wchar_t* suffix) {
-        const uint64_t whole = n / unit;
-        if (whole >= 10) return GroupDigits(whole, separators.thousands) + suffix;
-        const uint64_t tenth = n % unit / (unit / 10);
-        return std::to_wstring(whole) + (tenth ? separators.decimal + std::to_wstring(tenth) : std::wstring()) + suffix;
-    };
-    if (n < 1000000000) return scaled(1000000, L"M");
-    return scaled(1000000000, L"B");
-}
-
 std::wstring FormatCount(uint64_t n) { return GroupDigits(n, SeparatorsFor(g_language).thousands); }
-
-std::wstring FormatCountShort(uint64_t n) { return CompactCount(n, SeparatorsFor(g_language)); }
 
 std::wstring TooltipText(const wchar_t* status) {
     std::wstring t = L"AdMutify\n";

@@ -48,11 +48,10 @@ COLORREF MenuHot() {
     if (IsHighContrast()) return GetSysColor(COLOR_HIGHLIGHT);
     return MenuDark() ? RGB(0x3D, 0x3D, 0x3D) : RGB(0xE9, 0xE9, 0xE9);
 }
-// Greyed items are the info lines (status, ad count): same font as the entries but a softer tone, so they stay
-// easy to read (at least 7:1 against the menu background, light and dark) yet differ from what can be clicked.
+// The greyed status line reads like the entries; it differs only by getting no hover highlight. High contrast
+// keeps the system's grey text for it.
 COLORREF MenuText(bool disabled, bool hot) {
     if (IsHighContrast()) return GetSysColor(disabled ? COLOR_GRAYTEXT : (hot ? COLOR_HIGHLIGHTTEXT : COLOR_MENUTEXT));
-    if (disabled) return MenuDark() ? RGB(0xDC, 0xDC, 0xDC) : RGB(0x55, 0x55, 0x55);
     return MenuDark() ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x1A, 0x1A, 0x1A);
 }
 COLORREF MenuLine() {
@@ -218,11 +217,9 @@ void FinishMenu(HMENU menu) {
     SetMenuInfo(menu, &info);
 }
 
-HMENU BuildTrayMenu(bool enabled, const std::wstring& status, const std::wstring& count) {
+HMENU BuildTrayMenu(bool enabled, const std::wstring& status) {
     PrepareMenuLook(0, 0);
     HMENU menu = CreatePopupMenu();
-    // The count on its own short line above the status, so the menu stays narrow.
-    if (!count.empty()) AddItem(menu, IDM_TRAY_COUNT, count.c_str(), MFS_GRAYED);
     AddItem(menu, IDM_TRAY_STATUS, status.c_str(), MFS_GRAYED);
     AddSeparator(menu);
     AddItem(menu, IDM_TRAY_ENABLED, Str(StrId::MenuEnabled), enabled ? MFS_CHECKED : MFS_UNCHECKED);
@@ -347,8 +344,8 @@ void Tray::Update(TrayIconKind kind, const std::wstring& tooltip) {
     Shell_NotifyIconW(NIM_MODIFY, &nid);
 }
 
-UINT Tray::ShowMenu(POINT pt, bool enabled, const std::wstring& status, const std::wstring& count) {
-    HMENU menu = BuildTrayMenu(enabled, status, count);
+UINT Tray::ShowMenu(POINT pt, bool enabled, const std::wstring& status) {
+    HMENU menu = BuildTrayMenu(enabled, status);
     SetForegroundWindow(hwnd_);
     UINT cmd = TrackTrayMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN, pt.x, pt.y, hwnd_);
     DestroyTrayMenu(menu);
