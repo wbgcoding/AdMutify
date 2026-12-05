@@ -52,7 +52,7 @@ COLORREF MenuHot() {
 // easy to read (at least 7:1 against the menu background, light and dark) yet differ from what can be clicked.
 COLORREF MenuText(bool disabled, bool hot) {
     if (IsHighContrast()) return GetSysColor(disabled ? COLOR_GRAYTEXT : (hot ? COLOR_HIGHLIGHTTEXT : COLOR_MENUTEXT));
-    if (disabled) return MenuDark() ? RGB(0xC8, 0xC8, 0xC8) : RGB(0x55, 0x55, 0x55);
+    if (disabled) return MenuDark() ? RGB(0xDC, 0xDC, 0xDC) : RGB(0x55, 0x55, 0x55);
     return MenuDark() ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x1A, 0x1A, 0x1A);
 }
 COLORREF MenuLine() {
