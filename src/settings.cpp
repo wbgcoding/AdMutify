@@ -124,49 +124,71 @@ Language LanguageFromCode(std::string_view code) {
 }
 
 std::string FormatSettings(const Settings& s) {
-    // Each key gets a short comment, so the file explains itself to anyone editing it by hand.
+    // Grouped by topic, each key with a short comment, so the file explains itself to anyone editing it by hand.
     std::string out;
-    auto key = [&](const char* comment, const char* name, const std::string& value) {
+    auto section = [&](const char* title) {
+        out += "\r\n\r\n# ==== ";
+        out += title;
+        out += " ====\r\n";
+    };
+    auto key = [&](const char* comment, const char* name, const std::string& value, const char* standard) {
         out += "\r\n# ";
         out += comment;
-        out += "\r\n";
+        out += " [standard: ";
+        out += standard;
+        out += "]\r\n";
         out += name;
         out += "=";
         out += value;
         out += "\r\n";
     };
-    out += "version=2\r\n";
-    out += "# version: format of this file, set by AdMutify. Do not change it.\r\n";
-    out += "# AdMutify settings. Exit AdMutify before editing; changes apply at the next start.\r\n";
-    out += "# Invalid values fall back to the default shown in brackets.\r\n";
-    key("AdMutify on (1) or off (0). [1]", "enabled", s.enabled ? "1" : "0");
-    key("During ads: mute, lower, or music (mute and play your own music). [mute]", "mode",
-        s.mode == Mode::Lower ? "lower" : (s.mode == Mode::Music ? "music" : "mute"));
-    key("mode=lower: Spotify volume during ads, 0 to 90 percent in steps of 5. [20]", "lower_percent",
-        std::to_string(s.lowerPercent));
-    key("mode=music: file (one file looped), shuffle or order (all files of a folder). [shuffle]", "ad_music",
-        AdMusicCode(s.adMusic));
+    out += "# AdMutify settings\r\n";
+    out += "# Exit AdMutify before editing; changes apply at the next start.\r\n";
+    out += "# An invalid value falls back to its standard value, shown as [standard: ...].\r\n";
+    out += "# Start with Windows is not set here: it is the entry in the Windows startup apps.\r\n";
+
+    section("General");
+    key("AdMutify on (1) or off (0).", "enabled", s.enabled ? "1" : "0", "1");
+    key("Language: system, en, de, es, pt, it, nl, pl, tr, ja or zh.", "language", LanguageCode(s.language),
+        "system");
+
+    section("During ads");
+    key("mute, lower, or music (mute Spotify and play your own music).", "mode",
+        s.mode == Mode::Lower ? "lower" : (s.mode == Mode::Music ? "music" : "mute"), "mute");
+    key("mode=lower: Spotify volume, 0 to 90 percent in steps of 5.", "lower_percent", std::to_string(s.lowerPercent),
+        "20");
+    key("mode=music: file (one file looped), shuffle or order (all files of a folder).", "ad_music",
+        AdMusicCode(s.adMusic), "shuffle");
     // The path may be long (long paths are allowed); a line break would end the value early.
-    key("mode=music: path of the music file or folder. [empty]", "ad_music_path",
-        IniSafe(s.adMusicPath) ? WideToUtf8(s.adMusicPath) : std::string());
-    key("mode=music: music volume, 0 to 100 percent in steps of 5. [50]", "ad_music_volume",
-        std::to_string(s.adMusicVolume));
-    key("While another app plays a video: off, lower, mute or pause Spotify. [off]", "media",
+    key("mode=music: path of the music file or folder.", "ad_music_path",
+        IniSafe(s.adMusicPath) ? WideToUtf8(s.adMusicPath) : std::string(), "empty");
+    key("mode=music: music volume, 0 to 100 percent in steps of 5.", "ad_music_volume",
+        std::to_string(s.adMusicVolume), "50");
+
+    section("During videos in other apps");
+    key("off, lower, mute or pause Spotify.", "media",
         s.media == MediaMode::Lower ? "lower"
-        : (s.media == MediaMode::Mute ? "mute" : (s.media == MediaMode::Pause ? "pause" : "off")));
-    key("media=lower: Spotify volume during videos, 0 to 90 percent in steps of 5. [20]", "media_percent",
-        std::to_string(s.mediaPercent));
-    key("Language: system, en, de, es, pt, it, nl, pl, tr, ja or zh. [system]", "language", LanguageCode(s.language));
-    key("No tray icon when starting with Windows (1) or icon shown (0). [0]", "hide_tray", s.hideTray ? "1" : "0");
-    key("Tray menu follows the dark mode of Windows (1) or stays light (0). [1]", "dark_menus",
-        s.darkMenus ? "1" : "0");
-    key("Log window titles for troubleshooting (1) or not (0). [0]", "trace", s.trace ? "1" : "0");
-    key("Spotify plan, set by AdMutify from Spotify's title: unknown, free or premium. Premium does not mute ads. "
-        "[unknown]",
-        "spotify_plan", PlanCode(s.plan));
-    key("Override a wrongly detected plan: auto (use spotify_plan), free (mute ads) or premium. [auto]",
-        "spotify_plan_override", s.planOverride == SpotifyPlan::Unknown ? "auto" : PlanCode(s.planOverride));
-    out += "\r\n# Start with Windows is not set here: it is the entry in the Windows startup apps.\r\n";
+        : (s.media == MediaMode::Mute ? "mute" : (s.media == MediaMode::Pause ? "pause" : "off")),
+        "off");
+    key("media=lower: Spotify volume, 0 to 90 percent in steps of 5.", "media_percent", std::to_string(s.mediaPercent),
+        "20");
+
+    section("Tray");
+    key("No tray icon when starting with Windows (1) or icon shown (0).", "hide_tray", s.hideTray ? "1" : "0", "0");
+    key("Tray menu follows the dark mode of Windows (1) or stays light (0).", "dark_menus", s.darkMenus ? "1" : "0",
+        "1");
+
+    section("Spotify plan");
+    key("Set the plan by hand if it is detected wrongly: auto (detect it), free (mute ads) or premium (no ads).",
+        "spotify_plan_override", s.planOverride == SpotifyPlan::Unknown ? "auto" : PlanCode(s.planOverride), "auto");
+    key("Detected plan, kept up to date by AdMutify: unknown, free or premium.", "spotify_plan", PlanCode(s.plan),
+        "unknown");
+
+    section("Troubleshooting");
+    key("Log window titles and media tracks (1) or not (0).", "trace", s.trace ? "1" : "0", "0");
+
+    section("File format");
+    out += "\r\n# version: set by AdMutify. Do not change it.\r\nversion=2\r\n";
     return out;
 }
 

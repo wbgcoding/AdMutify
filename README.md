@@ -64,7 +64,7 @@ AdMutify does not modify Spotify in any way: no patching, no code injection, no 
 
 Settings are stored in `%APPDATA%\AdMutify` (portable: next to the exe), logs in `%LOCALAPPDATA%\AdMutify\logs` (portable: in `logs` next to the exe). Uninstalling asks whether these should be deleted too.
 
-All settings can also be changed by hand in `settings.ini` in that folder; a short comment above each line explains its values. Exit AdMutify before editing, the changes apply at the next start.
+All settings can also be changed by hand in `settings.ini` in that folder; it is sorted by topic, and a short comment above each line explains its values and names the standard value. Exit AdMutify before editing, the changes apply at the next start.
 
 ## Privacy
 

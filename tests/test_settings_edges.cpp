@@ -215,7 +215,7 @@ TEST(settings_format_all_combinations_roundtrip) {
                     // Formatting what was parsed gives the same text again.
                     CHECK(FormatSettings(back) == FormatSettings(s));
                 }
-    CHECK(FormatSettings(Settings{}).rfind("version=2\r\n", 0) == 0);
+    CHECK(FormatSettings(Settings{}).find("\r\nversion=2\r\n") != std::string::npos);
 }
 
 TEST(settings_format_path_edge_cases) {

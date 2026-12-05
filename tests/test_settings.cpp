@@ -43,15 +43,27 @@ TEST(settings_roundtrip) {
 
 TEST(settings_file_comments_every_key) {
     const std::string text = FormatSettings(Settings{});
-    CHECK(text.rfind("version=2\r\n", 0) == 0);
+    // Header first; the version line sits under its own comment in the last section, away from the values.
+    CHECK(text.rfind("# AdMutify settings\r\n", 0) == 0);
+    CHECK(text.find("\r\n# version: set by AdMutify. Do not change it.\r\nversion=2\r\n") != std::string::npos);
+    CHECK(text.size() >= 11 && text.compare(text.size() - 11, 11, "version=2\r\n") == 0);
     for (const char* key : {"enabled", "mode", "lower_percent", "ad_music", "ad_music_path", "ad_music_volume", "media",
-                            "media_percent", "language", "hide_tray", "dark_menus", "trace", "spotify_plan"}) {
+                            "media_percent", "language", "hide_tray", "dark_menus", "trace", "spotify_plan",
+                            "spotify_plan_override"}) {
         const size_t at = text.find(std::string("\r\n") + key + "=");
         CHECK(at != std::string::npos);
         if (at == std::string::npos) continue;
         const size_t lineStart = text.rfind("\r\n", at - 1);
         CHECK(lineStart != std::string::npos && text.compare(lineStart + 2, 2, "# ") == 0);
+        // Every comment ends with the standard value of its key.
+        if (lineStart != std::string::npos) {
+            const std::string comment = text.substr(lineStart + 2, at - lineStart - 2);
+            CHECK(comment.find(" [standard: ") != std::string::npos && comment.back() == ']');
+        }
     }
+    CHECK(text.find("\r\nenabled=1\r\n") != std::string::npos);
+    CHECK(text.find("# AdMutify on (1) or off (0). [standard: 1]\r\nenabled=") != std::string::npos);
+    CHECK(text.find("[standard: empty]\r\nad_music_path=\r\n") != std::string::npos);
     // The comments are skipped when the file is read back.
     Settings back;
     CHECK(ParseSettings(text, back));
@@ -247,7 +259,7 @@ TEST(settings_load_rewrites_an_older_file_with_comments) {
     std::string text;
     CHECK(ReadFileUtf8(SettingsPath(), text));
     CHECK(text == FormatSettings(r.settings));
-    CHECK(text.find("\r\n# During ads:") != std::string::npos);
+    CHECK(text.find("\r\n# ==== During ads ====\r\n") != std::string::npos);
     CHECK(text.find("\r\nlower_percent=35\r\n") != std::string::npos);
     // A file already in the current form is left as it is.
     FILETIME before{};

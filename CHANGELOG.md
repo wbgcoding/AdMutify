@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows Keep
 
 ### Added
 - AdMutify notices a Spotify Premium account and stops muting ads while it lasts, so nothing is muted by mistake; the reaction to videos keeps working. The status shows "Premium: no ads", and the settings window shows a short note in place of the ad choices, with a "Show settings" button to change them anyway. When the account is back on Spotify Free, ads are muted again. Ads still keep being watched for: when two different ads play although Premium was shown, AdMutify treats the account as Free and mutes them.
-- `settings.ini` explains every setting with a short comment, so all of them can also be changed by hand.
+- `settings.ini` is sorted into sections by topic and explains every setting with a short comment that names its standard value, so all of them can also be changed by hand.
 - If the Spotify plan is detected wrongly, `spotify_plan_override=free` (or `premium`) in `settings.ini` sets it by hand; `auto` goes back to detection.
 - After installing, "Start AdMutify" opens the settings window once, so you can see that it runs.
 
@@ -56,7 +56,7 @@ All notable changes to this project are documented here. The format follows Keep
 - The music picker opens in the folder of a chosen file that has since been deleted, instead of in the Music folder.
 - If the crash helper could not start, a crash still restores Spotify's volume right away instead of only at the next start.
 - Moving the settings window to a monitor with different scaling resizes it once to the right size, instead of a broken layout with an unreachable Close button.
-- An ad is counted only once its mute reaches Spotify. The counter file is stored encoded with a check value, so a count edited by hand is not taken over.
+- An ad is counted only once its mute reaches Spotify.
 - A portable copy installed silently while AdMutify was running starts with its own settings next to the exe instead of the installed copy's settings.
 
 ## [1.2.1] - 2026-11-14
