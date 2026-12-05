@@ -703,6 +703,7 @@ SIZE Layout(Placement placement, int density = 0) {
     const int valW = 6 * ave;
     const int sliderMin = 10 * ave;
     const int pickW = std::max(12 * ave, pickTextW + 2 * u);
+    const int premiumShowW = std::max(12 * ave, TextWidth(dc, w.font, IDC_PREMIUM_SHOW) + 2 * u);
 
     // The window is as wide as the longest label that cannot wrap needs (checkbox labels with their glyph indent, the
     // "lower" radio label with the slider's minimum and value, each label with its choice box), but never narrower
@@ -758,6 +759,8 @@ SIZE Layout(Placement placement, int density = 0) {
                          indent + musicLabelW + u + musicItemsW + comboExtra,
                          mediaLabelW + u + mediaItemsW + comboExtra,
                          labelTextW + u + languageItemsW + comboExtra,
+                         // Premium: the hint and its button side by side on one line.
+                         SpotifyPremium() ? TextWidth(dc, w.font, IDC_PREMIUM_HINT) + u + premiumShowW : 0,
                          // Footer: reset and close button side by side (the frame adds the card padding back).
                          std::max(12 * ave, resetTextW + 2 * u) + std::max(12 * ave, closeTextW + 2 * u) + u - 2 * pad});
     const int frame = 2 * pad + 2 * margin;
@@ -777,7 +780,8 @@ SIZE Layout(Placement placement, int density = 0) {
     // Premium: a one-line hint, and a button that shows the ad choices anyway until the window closes.
     const bool premium = SpotifyPremium();
     const bool choices = !premium || w.premiumExpanded;
-    const int showW = std::min(std::max(12 * ave, TextWidth(dc, w.font, IDC_PREMIUM_SHOW) + 2 * u), innerW / 2);
+    // The premium button fits its text; the window widens for it like for every other button (see need).
+    const int showW = premiumShowW;
     const int hintW = choices ? innerW : innerW - showW - u / 2;
     const int hintLines = premium ? WrappedLines(dc, w.font, IDC_PREMIUM_HINT, hintW) : 0;
     const int hintH = premium ? std::max(rowH, hintLines * u + u * 2 / 3) : 0;

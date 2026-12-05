@@ -426,14 +426,32 @@ int RunMusicRadioTest() {
     return failures ? 1 : 0;
 }
 
-// With every row shown (music folder, video level) and the longest language, the settings window is scaled to 150,
-// 175 and 200 % as after a move to such a monitor. It must fit the work area with the Close button on screen, and no
-// two visible controls may overlap.
+// True when the button's text fits inside it with half a line height of air on each side (hidden buttons pass).
+bool ButtonTextFits(HWND button) {
+    if (!IsWindowVisible(button)) return true;
+    wchar_t text[256];
+    const int len = GetWindowTextW(button, text, static_cast<int>(std::size(text)));
+    HDC dc = GetDC(button);
+    HGDIOBJ old = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(button, WM_GETFONT, 0, 0)));
+    SIZE size{};
+    GetTextExtentPoint32W(dc, text, len, &size);
+    SelectObject(dc, old);
+    ReleaseDC(button, dc);
+    RECT rc{};
+    GetClientRect(button, &rc);
+    return size.cx + size.cy <= rc.right;
+}
+
+// With every row shown (music folder, video level) and the longest language, the settings window is scaled to 100, 125, 150,
+// 175 and 200 % as after a move to such a monitor. It must fit the work area with the Close button on screen, no
+// two visible controls may overlap and every button shows its whole text. Each case runs once more with Premium,
+// where the ad card shows its hint and the "Show settings" button.
 int RunFitTest(const std::wstring& outDir) {
     SetThemeOverride(1);
     int failures = 0;
+    for (bool premium : {false, true})
     for (Language language : {Language::German, Language::Polish}) {
-        for (UINT dpi : {144u, 168u, 192u}) {
+        for (UINT dpi : {96u, 120u, 144u, 168u, 192u}) {
             Settings s;
             s.language = language;
             s.mode = Mode::Music;
@@ -441,6 +459,7 @@ int RunFitTest(const std::wstring& outDir) {
             s.adMusic = AdMusic::Shuffle;
             s.adMusicPath = L"D:\\Music\\Break music";
             AppUseInMemorySettings(s);
+            AppSetPremiumForReview(premium);
             SetLanguage(s.language);
             OpenSettingsWindow();
             PumpFor(600);
@@ -460,7 +479,8 @@ int RunFitTest(const std::wstring& outDir) {
             const LayoutSnap snap = TakeSnap(hwnd);
             RECT close{};
             GetWindowRect(GetDlgItem(hwnd, IDC_CLOSE), &close);
-            const std::string tag = std::string(LanguageCode(language)) + " " + std::to_string(dpi * 100 / 96) + "%: ";
+            const std::string tag = std::string(LanguageCode(language)) + " " + std::to_string(dpi * 100 / 96) + "%" +
+                                    (premium ? " premium" : "") + ": ";
             Print(tag + "window " + RectText(snap.window) + " work " + RectText(mi.rcWork) + "\n");
             if (snap.window.top < mi.rcWork.top || snap.window.bottom > mi.rcWork.bottom || close.bottom > mi.rcWork.bottom) {
                 Print(tag + "does not fit\n");
@@ -479,7 +499,14 @@ int RunFitTest(const std::wstring& outDir) {
                     }
                 }
             }
-            CaptureWindow(hwnd, outDir + L"\\fit_" + Utf8ToWide(LanguageCode(language)) + L"_" + std::to_wstring(dpi) + L".png");
+            for (int id : {IDC_PREMIUM_SHOW, IDC_MUSIC_PICK, IDC_RESET, IDC_CLOSE}) {
+                if (!ButtonTextFits(GetDlgItem(hwnd, id))) {
+                    Print(tag + "text cut in button " + std::to_string(id) + "\n");
+                    ++failures;
+                }
+            }
+            CaptureWindow(hwnd, outDir + L"\\fit_" + Utf8ToWide(LanguageCode(language)) + L"_" + std::to_wstring(dpi) +
+                                    (premium ? L"_premium" : L"") + L".png");
             DestroyWindow(hwnd);
             PumpFor(100);
         }
