@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -23,18 +24,21 @@ bool PlainTitleMayBeAd(SpotifyPlan plan);
 // While Premium is assumed, ads keep being watched for: a plan that ended without Spotify showing "Spotify Free"
 // would else leave every ad audible. One piece of evidence is a title the media session reports as an ad track
 // (no track number, no album, no skip controls). A title without letters or digits (a lone dash while Spotify
-// switches accounts) never counts. After kPremiumAdEvidence different such titles the plan reads as Free; a "Spotify
-// Premium" title (Reset) starts the count again.
+// switches accounts) never counts. After kPremiumAdEvidence different such titles within kPremiumAdWindowMs the plan
+// reads as Free; a "Spotify Premium" title (Reset) starts the count again. Ads come in breaks of a few minutes, so
+// two stray titles hours apart never add up.
 constexpr int kPremiumAdEvidence = 2;
+constexpr uint64_t kPremiumAdWindowMs = 30ull * 60 * 1000;
 
 class PremiumAdWatch {
 public:
     // Returns true once the evidence says the account plays ads.
-    bool Observe(bool adEvidence, std::wstring_view title);
+    bool Observe(bool adEvidence, std::wstring_view title, uint64_t now);
     void Reset();
     int Count() const { return count_; }
 
 private:
     int count_ = 0;
     std::wstring lastCounted_;
+    uint64_t firstAt_ = 0;
 };

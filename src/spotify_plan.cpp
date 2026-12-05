@@ -29,12 +29,15 @@ TitleKind KindForPlan(TitleKind kind, SpotifyPlan plan) {
 
 bool PlainTitleMayBeAd(SpotifyPlan plan) { return plan != SpotifyPlan::Premium; }
 
-bool PremiumAdWatch::Observe(bool adEvidence, std::wstring_view title) {
+bool PremiumAdWatch::Observe(bool adEvidence, std::wstring_view title, uint64_t now) {
     title = TrimTitle(title);
     if (!adEvidence || title == lastCounted_) return count_ >= kPremiumAdEvidence;
     bool hasWord = false;
     for (wchar_t c : title) hasWord = hasWord || IsCharAlphaNumericW(c);
     if (!hasWord) return count_ >= kPremiumAdEvidence;
+    // Evidence older than the window has expired: this title starts a new count.
+    if (count_ > 0 && now - firstAt_ > kPremiumAdWindowMs) count_ = 0;
+    if (count_ == 0) firstAt_ = now;
     lastCounted_.assign(title);
     ++count_;
     return count_ >= kPremiumAdEvidence;
@@ -43,4 +46,5 @@ bool PremiumAdWatch::Observe(bool adEvidence, std::wstring_view title) {
 void PremiumAdWatch::Reset() {
     count_ = 0;
     lastCounted_.clear();
+    firstAt_ = 0;
 }

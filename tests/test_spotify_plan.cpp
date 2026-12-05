@@ -55,32 +55,45 @@ TEST(plan_premium_never_reaches_ad_state) {
 
 TEST(premium_ad_watch_needs_two_different_ad_titles) {
     PremiumAdWatch w;
-    CHECK(!w.Observe(true, L"Zalando"));
+    CHECK(!w.Observe(true, L"Zalando", 1000));
     // The same title again, or one without evidence, adds nothing.
-    CHECK(!w.Observe(true, L"Zalando"));
-    CHECK(!w.Observe(false, L"Lidl"));
+    CHECK(!w.Observe(true, L"Zalando", 1000));
+    CHECK(!w.Observe(false, L"Lidl", 1500));
     CHECK(w.Count() == 1);
-    CHECK(w.Observe(true, L"Lidl"));
+    CHECK(w.Observe(true, L"Lidl", 2000));
     CHECK(w.Count() == 2);
 }
 
 TEST(premium_ad_watch_ignores_titles_without_words) {
     PremiumAdWatch w;
     // A lone dash shows with an ad-like media entry while Spotify switches the account (real log 2026-12-05).
-    CHECK(!w.Observe(true, L"\x2014"));
-    CHECK(!w.Observe(true, L"-"));
-    CHECK(!w.Observe(true, L"  "));
+    CHECK(!w.Observe(true, L"\x2014", 1000));
+    CHECK(!w.Observe(true, L"-", 1000));
+    CHECK(!w.Observe(true, L"  ", 1000));
     CHECK(w.Count() == 0);
+}
+
+// Two ad titles must come within the window: one stray title long ago and one now prove nothing.
+TEST(premium_ad_watch_evidence_expires) {
+    PremiumAdWatch w;
+    CHECK(!w.Observe(true, L"Zalando", 1000));
+    CHECK(!w.Observe(true, L"Lidl", 1000 + kPremiumAdWindowMs + 1));
+    CHECK(w.Count() == 1);
+    CHECK(w.Observe(true, L"Rewe", 1000 + kPremiumAdWindowMs + 2));
+    // Right at the edge of the window the second title still counts.
+    PremiumAdWatch edge;
+    CHECK(!edge.Observe(true, L"Zalando", 5000));
+    CHECK(edge.Observe(true, L"Lidl", 5000 + kPremiumAdWindowMs));
 }
 
 TEST(premium_ad_watch_reset_starts_over) {
     PremiumAdWatch w;
-    CHECK(!w.Observe(true, L"Zalando"));
+    CHECK(!w.Observe(true, L"Zalando", 1000));
     w.Reset();
-    CHECK(!w.Observe(true, L"Lidl"));
+    CHECK(!w.Observe(true, L"Lidl", 2000));
     CHECK(w.Count() == 1);
     // After a reset the earlier title counts again.
-    CHECK(w.Observe(true, L"Zalando"));
+    CHECK(w.Observe(true, L"Zalando", 3000));
 }
 
 TEST(plan_in_settings_round_trip_and_rejects) {

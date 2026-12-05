@@ -56,6 +56,8 @@ struct App {
     AdSessionGuard adGuard;
     // The plan itself is settings.plan: the last one Spotify's title proved; Premium rests the ad detection.
     PremiumAdWatch premiumAds;
+    // A new plan waits for the end of the state check to be saved, so the disk write never delays a mute.
+    bool planDirty = false;
     bool applied = false;
     Mode appliedMode = Mode::Mute;
     int appliedPercent = 0;
@@ -263,9 +265,16 @@ void HandlePause(AdState state, uint64_t now) {
     if (!mediaActive) g.pauseHandled = false;
 }
 
-// Keeps a newly seen plan and writes it to settings.ini (not while the file is protected).
-void SavePlan(SpotifyPlan plan) {
+// Keeps a newly seen plan; WritePlanIfChanged stores it once the state check has applied the mute.
+void SetPlan(SpotifyPlan plan) {
     g.settings.plan = plan;
+    g.planDirty = true;
+}
+
+// Writes a changed plan to settings.ini (not while the file is protected).
+void WritePlanIfChanged() {
+    if (!g.planDirty) return;
+    g.planDirty = false;
     if (g.inMemory || SettingsReadFailed()) return;
     unsigned long err = 0;
     if (!SaveSettings(g.settings, &err)) Log("plan_save_failed err=%lu", err);
@@ -282,7 +291,7 @@ void ReevaluateOnce() {
         if (seen == SpotifyPlan::Premium) g.premiumAds.Reset();
         if (seen != SpotifyPlan::Unknown && seen != g.settings.plan) {
             Log("plan %s -> %s", PlanCode(g.settings.plan), PlanCode(seen));
-            SavePlan(seen);
+            SetPlan(seen);
         }
     }
     const TitleKind titleKind = ClassifyTitle(windowTitle);
@@ -305,12 +314,12 @@ void ReevaluateOnce() {
     if (g.settings.plan == SpotifyPlan::Premium) {
         const bool evidence = track.valid && IsAdTrack(track) && TrackMatchesTitle(track, windowTitle);
         const int before = g.premiumAds.Count();
-        const bool plays = g.premiumAds.Observe(evidence, windowTitle);
+        const bool plays = g.premiumAds.Observe(evidence, windowTitle, now);
         if (g.premiumAds.Count() != before) Log("premium_ad_evidence count=%d", g.premiumAds.Count());
         if (plays) {
             Log("plan premium -> free reason=ads");
             g.premiumAds.Reset();
-            SavePlan(SpotifyPlan::Free);
+            SetPlan(SpotifyPlan::Free);
         }
     }
     // A Premium account plays no ads: whatever looks like one (a dash title, a song-like spot) is a false alarm.
@@ -433,6 +442,7 @@ void ReevaluateOnce() {
         g.lastCallbacksLog = now;
         Log("trace callbacks=%lu", g.watch.CallbackCount());
     }
+    WritePlanIfChanged();
     UpdateTray();
 }
 
@@ -698,8 +708,8 @@ namespace {
 void ApplyCommit(const Settings& requested, bool replaceAll) {
     Settings old = g.settings;
     Settings s = requested;
-    // The plan is detected, never chosen: a window holding an older copy or a reset must not change it.
-    s.plan = old.plan;
+    // The plan of a settings file that reads again after a failed read at start.
+    SpotifyPlan filePlan = SpotifyPlan::Unknown;
     HWND owner = SettingsWindowHandle() ? SettingsWindowHandle() : g.hwnd;
     unsigned long err = 0;
     bool reported = false;
@@ -712,7 +722,7 @@ void ApplyCommit(const Settings& requested, bool replaceAll) {
         Settings fromFile;
         if (RetrySettingsRead(fromFile, &err)) {
             s = ApplySettingsFields(fromFile, requested, g.lockedChanges);
-            s.plan = old.plan;
+            filePlan = fromFile.plan;
             g.lockedChanges = 0;
             merged = true;
             if (SettingsNewerVersion()) {
@@ -727,6 +737,9 @@ void ApplyCommit(const Settings& requested, bool replaceAll) {
             reported = true;
         }
     }
+    // The plan is detected, never chosen: a window holding an older copy or a reset must not change it. It is
+    // read only now, since a box above runs the message loop and a state check may have seen a new plan meanwhile.
+    s.plan = g.settings.plan != SpotifyPlan::Unknown ? g.settings.plan : filePlan;
     g.settings = s;
     SetLanguage(s.language);
     // A file that was unreadable at the start can turn out to ask for the trace; it starts without a restart.
