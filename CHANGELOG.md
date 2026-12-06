@@ -2,16 +2,16 @@
 
 All notable changes to this project are documented here. The format follows Keep a Changelog; versions follow semantic versioning.
 
-## [1.3.0] - unreleased
+## [1.3.0] - 2026-12-06
 
 ### Added
-- AdMutify notices a Spotify Premium account and stops muting ads while it lasts, so nothing is muted by mistake; the reaction to videos keeps working. The status shows "Premium: no ads", and the settings window shows a short note in place of the ad choices, with a "Show settings" button to change them anyway. When the account is back on Spotify Free, ads are muted again. Ads still keep being watched for: when two different ads play although Premium was shown, AdMutify treats the account as Free and mutes them.
+- AdMutify notices a Spotify Premium account and stops muting ads while it lasts, so nothing is muted by mistake; the reaction to videos keeps working. The status shows "Premium: no ads", and the settings window shows a short note in place of the ad choices, with a "Show settings" button to change them anyway. When the account is back on Spotify Free, ads are muted again. AdMutify still keeps listening: if two different ads play although Premium was shown, it treats the account as Free and mutes them.
 - `settings.ini` is sorted into sections by topic and explains every setting with a short comment that names its standard value, so all of them can also be changed by hand.
 - If the Spotify plan is detected wrongly, `spotify_plan_override=free` (or `premium`) in `settings.ini` sets it by hand; `auto` goes back to detection.
 - After installing, "Start AdMutify" opens the settings window once, so you can see that it runs.
 
 ### Changed
-- The tray menu no longer shows the ad count; the settings window still does. The status line at its top reads like the entries instead of the faint grey, and it only lacks the hover highlight.
+- The tray menu no longer shows the ad count; the settings window still does. The status line at the top of the menu is now as easy to read as the other entries instead of faint grey.
 - The settings window title is just "AdMutify".
 
 ### Fixed
