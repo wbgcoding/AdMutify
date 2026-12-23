@@ -19,6 +19,7 @@ All notable changes to this project are documented here. The format follows Keep
 - Pausing Spotify while a video plays no longer counts as an ad.
 - Switching between muting and lowering no longer lets the full volume through for a moment.
 - The boxes below the ad choices no longer jump when you switch between muting and lowering.
+- A box no longer flashes blue for a moment when you pick another entry.
 - Music folders inside OneDrive are searched including their subfolders.
 - Two quick clicks on the on/off switch count as two, and the keyboard keeps working where you left off after Alt+Tab.
 - Cancelling the uninstall starts AdMutify again if it was running, and a portable installation no longer goes into the folder of an installed copy.

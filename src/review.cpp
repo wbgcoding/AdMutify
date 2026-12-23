@@ -779,6 +779,88 @@ int RunToggleMotionTest(const std::wstring& outDir) {
     return failures ? 1 : 0;
 }
 
+// The pixels a control shows right now, painted or not.
+std::vector<COLORREF> ShownPixels(HWND ctl) {
+    RECT rc{};
+    GetClientRect(ctl, &rc);
+    std::vector<COLORREF> px(static_cast<size_t>(rc.right) * rc.bottom);
+    BITMAPINFO bi{};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), rc.right, -rc.bottom, 1, 32, BI_RGB};
+    HDC dc = GetDC(ctl);
+    HDC mem = CreateCompatibleDC(dc);
+    void* bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HGDIOBJ old = SelectObject(mem, bmp);
+    BitBlt(mem, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
+    GdiFlush();
+    if (bits) memcpy(px.data(), bits, px.size() * sizeof(COLORREF));
+    for (COLORREF& c : px) c &= 0xFFFFFF;
+    SelectObject(mem, old);
+    DeleteObject(bmp);
+    DeleteDC(mem);
+    ReleaseDC(ctl, dc);
+    return px;
+}
+
+// A choice box or slider goes straight from its old look to the new one: Windows must not draw its own version (blue
+// selection) in between. Checked right after each message, before the control has painted itself.
+int RunFlashTest() {
+    int failures = 0;
+    int looks = 0;
+    for (int theme : {1, 2}) {
+        SetThemeOverride(theme);
+        Settings s;
+        s.language = Language::English;
+        s.media = MediaMode::Lower;
+        s.mode = Mode::Music;
+        AppUseInMemorySettings(s);
+        SetLanguage(s.language);
+        OpenSettingsWindow();
+        PumpFor(600);
+        HWND hwnd = SettingsWindowHandle();
+        if (!hwnd) return 2;
+        auto check = [&](int id, const char* what, auto&& change) {
+            HWND ctl = GetDlgItem(hwnd, id);
+            RedrawWindow(ctl, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+            const auto before = ShownPixels(ctl);
+            change(ctl);
+            const auto between = ShownPixels(ctl);
+            RedrawWindow(ctl, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+            const auto after = ShownPixels(ctl);
+            int foreign = 0;
+            for (size_t i = 0; i < before.size(); ++i)
+                if (between[i] != before[i] && between[i] != after[i]) ++foreign;
+            if (before != after) ++looks;
+            if (!IsWindowVisible(ctl)) foreign = -1;
+            if (!foreign) return;
+            Print("failed: theme " + std::to_string(theme) + ", control " + std::to_string(id) + ", " + what + ": " +
+                  std::to_string(foreign) + " foreign pixels\n");
+            ++failures;
+        };
+        for (int id : {IDC_MEDIA, IDC_LANGUAGE, IDC_MUSIC, IDC_MEDIA_PERCENT, IDC_MUSIC_VOLUME}) {
+            const bool box = id == IDC_MEDIA || id == IDC_LANGUAGE || id == IDC_MUSIC;
+            SetFocus(GetDlgItem(hwnd, IDC_CLOSE));
+            check(id, "focus", [](HWND c) { SetFocus(c); });
+            check(id, "key focus marks", [](HWND c) { SendMessageW(c, WM_UPDATEUISTATE, MAKEWPARAM(UIS_CLEAR, UISF_HIDEFOCUS), 0); });
+            check(id, "choice with focus", [&](HWND c) { box ? SendMessageW(c, CB_SETCURSEL, 0, 0) : SendMessageW(c, TBM_SETPOS, TRUE, 60); });
+            check(id, "next choice", [&](HWND c) { box ? SendMessageW(c, CB_SETCURSEL, 1, 0) : SendMessageW(c, TBM_SETPOS, TRUE, 30); });
+            check(id, "focus lost", [&](HWND) { SetFocus(GetDlgItem(hwnd, IDC_CLOSE)); });
+            check(id, "choice", [&](HWND c) { box ? SendMessageW(c, CB_SETCURSEL, 0, 0) : SendMessageW(c, TBM_SETPOS, TRUE, 50); });
+            check(id, "disabled", [](HWND c) { EnableWindow(c, FALSE); });
+            check(id, "enabled", [](HWND c) { EnableWindow(c, TRUE); });
+        }
+        DestroyWindow(hwnd);
+        PumpFor(100);
+    }
+    // No look that changes would mean the pixels could not be read.
+    if (looks < 20) {
+        Print("only " + std::to_string(looks) + " changes seen, nothing measured\n");
+        ++failures;
+    }
+    Print(failures ? "flash test failed\n" : "flash test ok\n");
+    return failures ? 1 : 0;
+}
+
 std::atomic<int> g_behindMouse{0};
 
 LRESULT CALLBACK BehindProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -981,6 +1063,7 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
     bool mouseThroughTest = false;
     bool repaintTest = false;
     bool rowMoveTest = false;
+    bool flashTest = false;
     bool toggleMotionTest = false;
     for (int i = 1; i < argc; ++i) {
         std::wstring_view a = argv[i];
@@ -1021,6 +1104,8 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
             repaintTest = true;
         } else if (a == L"--row-move-test") {
             rowMoveTest = true;
+        } else if (a == L"--flash-test") {
+            flashTest = true;
         } else if (a == L"--toggle-motion-test") {
             toggleMotionTest = true;
         } else if (a == L"--crash-test") {
@@ -1060,6 +1145,12 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
         SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
         EnsureDirectory(out);
         exitCode = RunToggleMotionTest(out);
+        return true;
+    }
+    if (flashTest) {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
+        exitCode = RunFlashTest();
         return true;
     }
     if (rowMoveTest) {

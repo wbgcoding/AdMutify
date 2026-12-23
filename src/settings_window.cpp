@@ -1551,6 +1551,8 @@ void ShowComboMenu(HWND combo) {
     const int chosen = static_cast<int>(cmd) - 1;
     if (chosen < 0 || chosen >= count || chosen == sel) return;
     SendMessageW(combo, CB_SETCURSEL, chosen, 0);
+    // The new choice shows at once, not only after the settings are saved.
+    UpdateWindow(combo);
     SendMessageW(w.hwnd, WM_COMMAND, MAKEWPARAM(id, CBN_SELCHANGE), reinterpret_cast<LPARAM>(combo));
 }
 
@@ -1609,6 +1611,17 @@ void PaintCombo(HWND h, HDC target) {
     SelectObject(dc, oldBmp);
     DeleteObject(bmp);
     DeleteDC(dc);
+}
+
+// Lets the system box handle a message without drawing: on a new choice or focus it paints its own look (a blue
+// selection) straight to the screen, which would flash before PaintCombo covers it.
+LRESULT ComboQuietly(HWND h, UINT msg, WPARAM wParam, LPARAM lParam) {
+    const bool shown = (GetWindowLongPtrW(h, GWL_STYLE) & WS_VISIBLE) != 0;
+    if (shown) DefWindowProcW(h, WM_SETREDRAW, FALSE, 0);
+    const LRESULT r = DefSubclassProc(h, msg, wParam, lParam);
+    if (shown) DefWindowProcW(h, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(h, nullptr, FALSE);
+    return r;
 }
 
 LRESULT CALLBACK ComboProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
@@ -1686,13 +1699,11 @@ LRESULT CALLBACK ComboProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_
             if (w.hotId == GetDlgCtrlID(h)) w.hotId = 0;
             InvalidateRect(h, nullptr, FALSE);
             break;
+        case CB_SETCURSEL:
         case WM_SETFOCUS:
         case WM_KILLFOCUS:
-        case WM_ENABLE: {
-            LRESULT r = DefSubclassProc(h, msg, wParam, lParam);
-            InvalidateRect(h, nullptr, FALSE);
-            return r;
-        }
+        case WM_ENABLE:
+        case WM_UPDATEUISTATE: return ComboQuietly(h, msg, wParam, lParam);
         default: break;
     }
     return DefSubclassProc(h, msg, wParam, lParam);
