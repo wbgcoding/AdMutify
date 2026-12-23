@@ -33,7 +33,7 @@ constexpr const wchar_t* kEn[] = {
     L"Mute",                                                                            // ModeMute
     L"Lower volume",                                                                    // ModeLower
     L"Play your own music",  // ModeMusic
-    L"%d %%",                                                                           // PercentValue
+    L"%d%%",                                                                           // PercentValue
     L"During videos",                                                     // MediaLabel
     L"Do nothing",                                                                      // MediaOff
     L"Lower Spotify",                                                                   // MediaLower
@@ -156,8 +156,8 @@ constexpr const wchar_t* kEs[] = {  // Spanish
     L"Salir",  // MenuExit
     L"Ocultar del área de notificación",  // MenuHideTray
     L"Anuncios silenciados",  // AdsMutedCaption
-    L"Encendido",  // ToggleOn
-    L"Apagado",  // ToggleOff
+    L"Activado",  // ToggleOn
+    L"Desactivado",  // ToggleOff
     L"Iniciar con Windows",  // OptAutostart
     L"Sin icono en el área de notificación",  // OptHideTray
     L"Se aplica cuando AdMutify se inicia con Windows. Abre AdMutify de nuevo para mostrar el icono.",  // OptHideTrayHint
@@ -175,7 +175,7 @@ constexpr const wchar_t* kEs[] = {  // Spanish
     L"Reducir a",  // MediaPercentLabel
     L"Fuente",  // MusicSource
     L"Un archivo",  // MusicFile
-    L"Carpeta, aleatorio",  // MusicShuffle
+    L"Carpeta, en orden aleatorio",  // MusicShuffle
     L"Carpeta, en orden",  // MusicOrder
     L"Reproduce tu propia música durante los anuncios. Cuando termina el anuncio, la música se pausa y continúa en el mismo punto en el siguiente anuncio.",  // MusicHint
     L"Ningún archivo elegido",  // MusicNoFile
@@ -239,7 +239,7 @@ constexpr const wchar_t* kPt[] = {  // Brazilian Portuguese
     L"Reduzir para",  // MediaPercentLabel
     L"Fonte",  // MusicSource
     L"Um arquivo",  // MusicFile
-    L"Pasta, aleatória",  // MusicShuffle
+    L"Pasta, em ordem aleatória",  // MusicShuffle
     L"Pasta, em ordem",  // MusicOrder
     L"Toca sua própria música durante os anúncios. Quando o anúncio termina, a música pausa e continua do mesmo ponto no próximo anúncio.",  // MusicHint
     L"Nenhum arquivo escolhido",  // MusicNoFile
@@ -284,8 +284,8 @@ constexpr const wchar_t* kIt[] = {  // Italian
     L"Esci",  // MenuExit
     L"Nascondi dall'area di notifica",  // MenuHideTray
     L"Pubblicità silenziate",  // AdsMutedCaption
-    L"Acceso",  // ToggleOn
-    L"Spento",  // ToggleOff
+    L"Attivato",  // ToggleOn
+    L"Disattivato",  // ToggleOff
     L"Avvia con Windows",  // OptAutostart
     L"Senza icona nell'area di notifica",  // OptHideTray
     L"Si applica quando AdMutify si avvia con Windows. Apri di nuovo AdMutify per visualizzare l'icona.",  // OptHideTrayHint
@@ -303,7 +303,7 @@ constexpr const wchar_t* kIt[] = {  // Italian
     L"Riduci a",  // MediaPercentLabel
     L"Origine",  // MusicSource
     L"Un file",  // MusicFile
-    L"Cartella, casuale",  // MusicShuffle
+    L"Cartella, in ordine casuale",  // MusicShuffle
     L"Cartella, in ordine",  // MusicOrder
     L"Riproduce la tua musica durante la pubblicità. Quando la pubblicità finisce, la musica va in pausa e riprende dallo stesso punto alla pubblicità successiva.",  // MusicHint
     L"Nessun file scelto",  // MusicNoFile
@@ -422,7 +422,7 @@ constexpr const wchar_t* kPl[] = {  // Polish
     L"Zmniejsz głośność",  // ModeLower
     L"Odtwarzaj własną muzykę",  // ModeMusic
     L"%d %%",  // PercentValue
-    L"Podczas wideo",  // MediaLabel
+    L"Podczas odtwarzania wideo",  // MediaLabel
     L"Nic nie rób",  // MediaOff
     L"Zmniejsz głośność Spotify",  // MediaLower
     L"Wycisz Spotify",  // MediaMute
@@ -556,7 +556,7 @@ constexpr const wchar_t* kJa[] = {  // Japanese
     L"Spotify をミュート",  // MediaMute
     L"Spotify を一時停止",  // MediaPause
     L"他のアプリの動画が対象です。ブラウザーや動画プレーヤーから数秒間続く音声だけに反応します。短い音、ゲーム、通話は無視されます。",  // MediaHint
-    L"下げる音量",  // MediaPercentLabel
+    L"変更後の音量",  // MediaPercentLabel
     L"ソース",  // MusicSource
     L"1 つのファイル",  // MusicFile
     L"フォルダー、シャッフル",  // MusicShuffle
