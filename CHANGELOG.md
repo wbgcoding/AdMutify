@@ -20,6 +20,7 @@ All notable changes to this project are documented here. The format follows Keep
 - Music folders inside OneDrive are searched including their subfolders.
 - Two quick clicks on the on/off switch count as two, and the keyboard keeps working where you left off after Alt+Tab.
 - Cancelling the uninstall starts AdMutify again if it was running, and a portable installation no longer goes into the folder of an installed copy.
+- A silent setup that cannot go on ends by itself instead of waiting on an invisible message.
 
 ## [1.3.0] - 2026-12-06
 
