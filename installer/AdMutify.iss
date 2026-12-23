@@ -135,6 +135,16 @@ polish.PortableFolderNotWritable=Instalacja przenośna wymaga folderu, do które
 turkish.PortableFolderNotWritable=Taşınabilir kurulum, yönetici hakları olmadan yazılabilen bir klasör gerektirir. Başka bir klasör seçin, örneğin kullanıcı klasörünüzde veya bir USB bellekte.
 japanese.PortableFolderNotWritable=ポータブル インストールには、管理者権限なしで書き込めるフォルダーが必要です。ユーザー フォルダー内や USB メモリー上など、別のフォルダーを選択してください。
 chinesesimplified.PortableFolderNotWritable=便携安装需要一个无需管理员权限即可写入的文件夹。请选择其他文件夹，例如用户文件夹中或 U 盘上的文件夹。
+english.PortableFolderInstalled=AdMutify is already installed in this folder. Choose another folder for the portable copy.
+german.PortableFolderInstalled=In diesem Ordner ist AdMutify bereits installiert. Wähle für die portable Kopie einen anderen Ordner.
+spanish.PortableFolderInstalled=AdMutify ya está instalado en esta carpeta. Elige otra carpeta para la copia portátil.
+brazilianportuguese.PortableFolderInstalled=O AdMutify já está instalado nesta pasta. Escolha outra pasta para a cópia portátil.
+italian.PortableFolderInstalled=AdMutify è già installato in questa cartella. Scegli un'altra cartella per la copia portatile.
+dutch.PortableFolderInstalled=AdMutify is al in deze map geïnstalleerd. Kies een andere map voor de draagbare kopie.
+polish.PortableFolderInstalled=AdMutify jest już zainstalowany w tym folderze. Wybierz inny folder dla kopii przenośnej.
+turkish.PortableFolderInstalled=AdMutify bu klasörde zaten kurulu. Taşınabilir kopya için başka bir klasör seçin.
+japanese.PortableFolderInstalled=このフォルダーには AdMutify がすでにインストールされています。ポータブル版には別のフォルダーを選択してください。
+chinesesimplified.PortableFolderInstalled=此文件夹中已安装 AdMutify。请为便携版选择其他文件夹。
 
 english.OtherModeInstalled=AdMutify is already installed in the other mode (for your account only, or for all users). Install in the existing mode, or uninstall the existing installation first.
 german.OtherModeInstalled=AdMutify ist bereits im anderen Modus installiert (nur für dein Konto oder für alle Benutzer). Installiere im vorhandenen Modus oder deinstalliere die vorhandene Installation zuerst.
@@ -389,10 +399,18 @@ end;
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
-  if (CurPageID = wpSelectDir) and IsPortableMode and not PortableFolderUsable(WizardForm.DirEdit.Text) then
+  if (CurPageID = wpSelectDir) and IsPortableMode then
   begin
-    MsgBox(CustomMessage('PortableFolderNotWritable'), mbError, MB_OK);
-    Result := False;
+    if FileExists(AddBackslash(WizardForm.DirEdit.Text) + 'unins000.exe') then
+    begin
+      MsgBox(CustomMessage('PortableFolderInstalled'), mbError, MB_OK);
+      Result := False;
+    end
+    else if not PortableFolderUsable(WizardForm.DirEdit.Text) then
+    begin
+      MsgBox(CustomMessage('PortableFolderNotWritable'), mbError, MB_OK);
+      Result := False;
+    end;
   end;
 end;
 
@@ -422,8 +440,12 @@ begin
   // writable /DIR of its own.
   if IsPortableMode then
   begin
-    if FileExists(AddBackslash(ExpandConstant('{app}')) + 'unins000.exe') or
-       (WizardSilent and ((ExpandConstant('{param:DIR|}') = '') or not PortableFolderUsable(ExpandConstant('{app}')))) then
+    if FileExists(AddBackslash(ExpandConstant('{app}')) + 'unins000.exe') then
+    begin
+      Result := CustomMessage('PortableFolderInstalled');
+      Exit;
+    end;
+    if WizardSilent and ((ExpandConstant('{param:DIR|}') = '') or not PortableFolderUsable(ExpandConstant('{app}'))) then
     begin
       Result := CustomMessage('PortableFolderNotWritable');
       Exit;
