@@ -280,13 +280,13 @@ begin
   Result := True;
   if not IsPortableMode and OtherModeInstalled then
   begin
-    MsgBox(CustomMessage('OtherModeInstalled'), mbError, MB_OK);
+    SuppressibleMsgBox(CustomMessage('OtherModeInstalled'), mbError, MB_OK, IDOK);
     Result := False;
     Exit;
   end;
   if not IsPortableMode and RunningInOtherSession then
   begin
-    MsgBox(CustomMessage('RunningOtherSession'), mbError, MB_OK);
+    SuppressibleMsgBox(CustomMessage('RunningOtherSession'), mbError, MB_OK, IDOK);
     Result := False;
     Exit;
   end;
@@ -294,7 +294,7 @@ begin
   begin
     if CompareVersions(InstalledVersion, '{#AppVersion}') > 0 then
     begin
-      MsgBox(FmtMessage(CustomMessage('DowngradeBlocked'), [InstalledVersion, '{#AppVersion}']), mbError, MB_OK);
+      SuppressibleMsgBox(FmtMessage(CustomMessage('DowngradeBlocked'), [InstalledVersion, '{#AppVersion}']), mbError, MB_OK, IDOK);
       Result := False;
       Exit;
     end;
@@ -399,7 +399,8 @@ end;
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
-  if (CurPageID = wpSelectDir) and IsPortableMode then
+  // A silent setup passes here too, where a box would wait forever; PrepareToInstall checks the folder for it.
+  if (CurPageID = wpSelectDir) and IsPortableMode and not WizardSilent then
   begin
     if FileExists(AddBackslash(WizardForm.DirEdit.Text) + 'unins000.exe') then
     begin
