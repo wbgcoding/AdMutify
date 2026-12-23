@@ -1,11 +1,16 @@
 #include "review.h"
 
 #include <wincodec.h>
+#include <commctrl.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <cstdio>
 #include <cwchar>
 #include <iterator>
+#include <map>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -608,6 +613,172 @@ int RunRepaintTest(const std::wstring& outDir) {
     return failures ? 1 : 0;
 }
 
+// What happened to one control of the settings window since the last reset.
+struct RowWatch {
+    RECT last{};
+    int moves = 0;
+    int paints = 0;
+};
+std::map<HWND, RowWatch> g_rowWatch;
+
+RECT RectInParent(HWND h) {
+    RECT rc{};
+    GetWindowRect(h, &rc);
+    MapWindowPoints(nullptr, GetParent(h), reinterpret_cast<POINT*>(&rc), 2);
+    return rc;
+}
+
+LRESULT CALLBACK RowWatchProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_WINDOWPOSCHANGED) {
+        RowWatch& watch = g_rowWatch[h];
+        const RECT now = RectInParent(h);
+        if (!EqualRect(&now, &watch.last) && IsWindowVisible(h)) ++watch.moves;
+        watch.last = now;
+    }
+    if (msg == WM_PAINT) ++g_rowWatch[h].paints;
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(h, RowWatchProc, 77);
+    return DefSubclassProc(h, msg, wParam, lParam);
+}
+
+// Switching the ad choice moves each control at most once, straight to its place. Between "mute" and "lower" the window
+// keeps its height, so nothing below the level row moves or repaints.
+int RunRowMoveTest() {
+    SetThemeOverride(1);
+    Settings s;
+    s.language = Language::English;
+    s.media = MediaMode::Pause;
+    AppUseInMemorySettings(s);
+    SetLanguage(s.language);
+    OpenSettingsWindow();
+    PumpFor(600);
+    HWND hwnd = SettingsWindowHandle();
+    if (!hwnd) return 2;
+    for (HWND c = GetWindow(hwnd, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) {
+        g_rowWatch[c].last = RectInParent(c);
+        SetWindowSubclass(c, RowWatchProc, 77, 0);
+    }
+    int failures = 0;
+    const int steps[] = {IDC_MODE_LOWER, IDC_MODE_MUTE, IDC_MODE_LOWER, IDC_MODE_MUSIC, IDC_MODE_LOWER, IDC_MODE_MUSIC, IDC_MODE_MUTE};
+    int from = IDC_MODE_MUTE;
+    for (int id : steps) {
+        for (auto& [h, watch] : g_rowWatch) watch.moves = watch.paints = 0;
+        SendMessageW(GetDlgItem(hwnd, id), BM_CLICK, 0, 0);
+        PumpFor(300);
+        const bool sameHeight = from != IDC_MODE_MUSIC && id != IDC_MODE_MUSIC;
+        for (auto& [h, watch] : g_rowWatch) {
+            const int ctl = GetDlgCtrlID(h);
+            const bool below = ctl == IDC_MEDIA_LABEL || ctl == IDC_MEDIA || ctl == IDC_LANGUAGE_LABEL || ctl == IDC_LANGUAGE ||
+                               ctl == IDC_AUTOSTART || ctl == IDC_HIDETRAY || ctl == IDC_VERSION || ctl == IDC_RESET || ctl == IDC_CLOSE;
+            const bool still = sameHeight && below;
+            if (watch.moves <= (still ? 0 : 1) && !(still && watch.paints)) continue;
+            Print("failed: " + std::to_string(from) + " to " + std::to_string(id) + ", control " + std::to_string(ctl) + ": " +
+                  std::to_string(watch.moves) + " moves, " + std::to_string(watch.paints) + " paints\n");
+            ++failures;
+        }
+        from = id;
+    }
+    DestroyWindow(hwnd);
+    PumpFor(100);
+    Print(failures ? "row move test failed\n" : "row move test ok\n");
+    return failures ? 1 : 0;
+}
+
+// Records the thumb of the on/off switch while it travels: on to off, back on, and turned around half way. Saves the
+// frames for the motion check (toggle.frames.json), pictures from the middle of the way and the end states. With
+// Windows animations off it must jump at once.
+int RunToggleMotionTest(const std::wstring& outDir) {
+    SetThemeOverride(1);
+    Settings s;
+    s.language = Language::English;
+    AppUseInMemorySettings(s);
+    SetLanguage(s.language);
+    BOOL animations = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
+    auto setAnimations = [](BOOL on) {
+        SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, reinterpret_cast<void*>(static_cast<INT_PTR>(on)), 0);
+    };
+    setAnimations(TRUE);
+    OpenSettingsWindow();
+    PumpFor(600);
+    HWND hwnd = SettingsWindowHandle();
+    if (!hwnd) return 2;
+    HWND toggle = GetDlgItem(hwnd, IDC_ENABLED);
+    int failures = 0;
+    auto expect = [&](bool ok, const std::string& what) {
+        if (ok) return;
+        Print("failed: " + what + "\n");
+        ++failures;
+    };
+    std::string phases;
+    auto click = [&] { SendMessageW(toggle, BM_CLICK, 0, 0); };
+    // Clicks the switch and records ms milliseconds; turnAfter > 0 clicks again after that time. The two ends of the thumb are elements of their own: they may only run one way.
+    auto record = [&](const char* name, DWORD ms, float& widest, float& last, DWORD turnAfter = 0) {
+        std::string frames;
+        const ULONGLONG start = GetTickCount64();
+        widest = 0;
+        int count = 0;
+        for (;;) {
+            const ULONGLONG t = GetTickCount64() - start;
+            float pos = 0, stretch = 0;
+            SettingsWindowTogglePosition(&pos, &stretch);
+            widest = (std::max)(widest, stretch);
+            last = pos;
+            const float width = 10.8f * (1 + stretch);
+            const float left = pos * (35.8f - width);
+            char line[200];
+            snprintf(line, sizeof(line), "%s{\"t\":%llu,\"boxes\":{\"left\":[%.2f,0,1,1],\"right\":[%.2f,0,1,1]}}", count ? "," : "", t,
+                     left, left + width);
+            frames += line;
+            if (count++ == 0) click();
+            if (turnAfter && t >= turnAfter) {
+                turnAfter = 0;
+                float before = 0, after = 0, stretchBefore = 0, stretchAfter = 0;
+                SettingsWindowTogglePosition(&before, &stretchBefore);
+                click();
+                SettingsWindowTogglePosition(&after, &stretchAfter);
+                expect(before > 0.1f && before < 0.95f, "caught on its way");
+                expect(std::abs(after - before) < 0.2f && std::abs(stretchAfter - stretchBefore) < 0.2f, "turns around from where it is");
+            }
+            if (t >= ms) break;
+            PumpFor(10);
+        }
+        phases += std::string(phases.empty() ? "" : ",") + "{\"name\":\"" + name + "\",\"frames\":[" + frames + "]}";
+        return count;
+    };
+    float widest = 0, last = 0;
+    int frames = record("open", 350, widest, last);
+    expect(last == 0 && widest > 0.4f && frames >= 10, "on to off");
+    if (!CaptureWindow(hwnd, outDir + L"\\toggle_off.png")) ++failures;
+    record("close", 350, widest, last);
+    expect(last == 1 && widest > 0.4f, "off to on");
+    if (!CaptureWindow(hwnd, outDir + L"\\toggle_on.png")) ++failures;
+    click();
+    PumpFor(110);
+    if (!CaptureWindow(hwnd, outDir + L"\\toggle_mid.png")) ++failures;
+    PumpFor(350);
+    record("interrupt", 460, widest, last, 110);
+    expect(last == 0, "ends where the last click points");
+
+    setAnimations(FALSE);
+    float after = 0, stretchAfter = 0;
+    click();
+    SettingsWindowTogglePosition(&after, &stretchAfter);
+    expect(after == 1 && stretchAfter == 0, "jumps at once without animations");
+    setAnimations(animations);
+
+    const std::string json = "{\"surface\":\"settings\",\"size\":\"default\",\"trigger\":\"on/off\",\"restores\":true,\"elements\":{"
+                             "\"left\":{\"name\":\"thumb left end\",\"parent\":\"\"},\"right\":{\"name\":\"thumb right end\",\"parent\":\"\"}},"
+                             "\"phases\":[" + phases + "]}";
+    HANDLE file = CreateFileW((outDir + L"\\toggle.frames.json").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    DWORD written = 0;
+    if (file == INVALID_HANDLE_VALUE || !WriteFile(file, json.data(), static_cast<DWORD>(json.size()), &written, nullptr)) ++failures;
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    DestroyWindow(hwnd);
+    PumpFor(100);
+    Print(failures ? "toggle motion test failed\n" : "toggle motion test ok\n");
+    return failures ? 1 : 0;
+}
+
 std::atomic<int> g_behindMouse{0};
 
 LRESULT CALLBACK BehindProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -642,6 +813,17 @@ int RunMouseThroughTest() {
     HWND hwnd = SettingsWindowHandle();
     int failures = 0;
     if (hwnd) {
+        // Right behind the settings window, whichever of the two Windows put in front.
+        if (behind) SetWindowPos(behind, hwnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        PumpFor(100);
+        RECT first{};
+        GetWindowRect(GetDlgItem(hwnd, IDC_MODE_MUTE), &first);
+        HWND hit = WindowFromPoint({first.left + 12, (first.top + first.bottom) / 2});
+        if (!hit || GetAncestor(hit, GA_ROOT) != hwnd) {
+            Print("settings window is covered, nothing measured\n");
+            ++failures;
+        }
         int switched = 0;
         for (int i = 0; i < 24; ++i) {
             const int id = i % 3 == 0 ? IDC_MODE_LOWER : i % 3 == 1 ? IDC_MODE_MUSIC : IDC_MODE_MUTE;
@@ -798,6 +980,8 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
     bool windowStateTest = false;
     bool mouseThroughTest = false;
     bool repaintTest = false;
+    bool rowMoveTest = false;
+    bool toggleMotionTest = false;
     for (int i = 1; i < argc; ++i) {
         std::wstring_view a = argv[i];
         if (a == L"--review" && i + 1 < argc && std::wstring_view(argv[i + 1]) == L"ids") {
@@ -835,6 +1019,10 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
             mouseThroughTest = true;
         } else if (a == L"--repaint-test") {
             repaintTest = true;
+        } else if (a == L"--row-move-test") {
+            rowMoveTest = true;
+        } else if (a == L"--toggle-motion-test") {
+            toggleMotionTest = true;
         } else if (a == L"--crash-test") {
             crash = true;
         } else if (a == L"--crash-test-nothread") {
@@ -865,6 +1053,19 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
         SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
         EnsureDirectory(out);
         exitCode = RunDpiTest(out);
+        return true;
+    }
+    if (toggleMotionTest) {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
+        EnsureDirectory(out);
+        exitCode = RunToggleMotionTest(out);
+        return true;
+    }
+    if (rowMoveTest) {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
+        exitCode = RunRowMoveTest();
         return true;
     }
     if (repaintTest) {

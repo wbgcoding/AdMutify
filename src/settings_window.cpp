@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <utility>
+#include <vector>
 
 namespace Gdiplus {
 using std::max;
@@ -67,6 +68,8 @@ struct Win {
     ULONGLONG ignoreClickUntil = 0;
     int ignoreClickId = 0;
     RECT cards[4]{};
+    // The cards as they were last put on screen.
+    RECT shownCards[4]{};
     // The layout shows the Premium hint instead of the ad choices.
     bool premiumShown = false;
     // A layout was asked for while minimized; done on restore.
@@ -79,6 +82,11 @@ struct Win {
     std::wstring countText;
     std::wstring countFrom;
     ULONGLONG countRollStart = 0;
+    // On/off switch: where its thumb travels to, where and how stretched it was when it set off, and when (0 = still).
+    bool toggleOn = false;
+    float toggleFrom = 0;
+    float toggleStretchFrom = 0;
+    ULONGLONG toggleStart = 0;
     bool loading = false;
     bool classRegistered = false;
     // Title bar and Alt+Tab icons, loaded for the window's DPI.
@@ -185,11 +193,39 @@ bool g_measuring = false;
 // Frame of a choice box around its field (box height minus field height) at the DPI being measured.
 int g_measureComboFrame = 0;
 
-void Place(int id, int x, int y, int cx, int cy) {
-    if (g_measuring) return;
-    // Layout redraws everything once at its end; nothing shows in between.
-    SetWindowPos(Ctl(id), nullptr, x, y, cx, cy, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS);
+// What Layout wants for its controls. Nothing is touched until the final positions are known, so each control makes at
+// most one step and an unchanged one none at all.
+struct PlannedControl {
+    int id = 0;
+    RECT rc{};
+    bool placed = false;
+    bool show = true;
+    bool setShow = false;
+};
+std::vector<PlannedControl> g_plan;
+
+PlannedControl& Plan(int id) {
+    for (PlannedControl& p : g_plan)
+        if (p.id == id) return p;
+    g_plan.push_back({id});
+    return g_plan.back();
 }
+
+void Place(int id, int x, int y, int cx, int cy) {
+    PlannedControl& p = Plan(id);
+    p.rc = {x, y, x + cx, y + cy};
+    p.placed = true;
+}
+
+RECT ControlRect(HWND ctl) {
+    RECT rc{};
+    GetWindowRect(ctl, &rc);
+    MapWindowPoints(nullptr, w.hwnd, reinterpret_cast<POINT*>(&rc), 2);
+    return rc;
+}
+
+// Layout repaints only what it moves; new texts and fonts need the whole window.
+void InvalidateAll() { RedrawWindow(w.hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN); }
 
 void SetText(int id, const wchar_t* text) { SetWindowTextW(Ctl(id), text); }
 
@@ -308,6 +344,14 @@ void SetComboHeights() {
         SetPropW(c, kComboHeightProp, reinterpret_cast<HANDLE>(static_cast<INT_PTR>(height)));
         SendMessageW(c, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), height);
     }
+}
+
+// Frame of a choice box around its field.
+int ComboFrame() {
+    RECT box{};
+    GetWindowRect(Ctl(IDC_LANGUAGE), &box);
+    const int field = static_cast<int>(SendMessageW(Ctl(IDC_LANGUAGE), CB_GETITEMHEIGHT, static_cast<WPARAM>(-1), 0));
+    return std::max(0, static_cast<int>(box.bottom - box.top) - field);
 }
 
 void CreateControls() {
@@ -557,8 +601,51 @@ void SetTextIfChanged(int id, const wchar_t* text) {
     InvalidateRect(Ctl(id), nullptr, TRUE);
 }
 
+// The thumb of the on/off switch stretches while it travels and settles round at the other end.
+constexpr UINT_PTR kToggleTimer = 2;
+constexpr UINT kToggleFrameMs = 15;
+constexpr ULONGLONG kToggleMs = 220;
+// Longest stretch, as a share of the thumb's diameter.
+constexpr float kToggleStretch = 0.6f;
+
+struct ToggleState {
+    // 0 = off, 1 = on.
+    float pos = 0;
+    float stretch = 0;
+};
+
+ToggleState ToggleNow() {
+    const float target = w.toggleOn ? 1.0f : 0.0f;
+    if (!w.toggleStart) return {target, 0};
+    const float t = std::min(1.0f, static_cast<float>(GetTickCount64() - w.toggleStart) / kToggleMs);
+    const float eased = t * t * (3 - 2 * t);
+    const float way = std::abs(target - w.toggleFrom);
+    return {w.toggleFrom + (target - w.toggleFrom) * eased,
+            w.toggleStretchFrom * (1 - eased) + kToggleStretch * way * std::sin(3.14159265f * t)};
+}
+
+// Follows the on/off state. A change during the motion turns around from where the thumb is.
+void UpdateToggle() {
+    const bool on = CurrentSettings().enabled;
+    if (on == w.toggleOn) return;
+    HWND ctl = Ctl(IDC_ENABLED);
+    const ToggleState now = ToggleNow();
+    w.toggleOn = on;
+    if (IsWindowVisible(w.hwnd) && !IsIconic(w.hwnd) && AnimationsOn() && !IsHighContrast()) {
+        w.toggleFrom = now.pos;
+        w.toggleStretchFrom = now.stretch;
+        w.toggleStart = GetTickCount64();
+        SetTimer(ctl, kToggleTimer, kToggleFrameMs, nullptr);
+    } else {
+        w.toggleStart = 0;
+        KillTimer(ctl, kToggleTimer);
+    }
+    InvalidateRect(ctl, nullptr, FALSE);
+}
+
 void UpdateStatusText() {
     const bool enabled = CurrentSettings().enabled;
+    UpdateToggle();
     SetTextIfChanged(IDC_ENABLED, Str(enabled ? StrId::ToggleOn : StrId::ToggleOff));
     // Before the first state check (review shots) there is no status yet.
     SetTextIfChanged(IDC_STATUS, CurrentStatus().empty() ? Str(SpotifyPremium() ? StrId::StatusPremium : StrId::StatusActive)
@@ -566,6 +653,7 @@ void UpdateStatusText() {
 }
 
 void ApplyTexts() {
+    InvalidateAll();
     SetWindowTextW(w.hwnd, L"AdMutify");
     UpdateCounterText();
     UpdateStatusText();
@@ -679,11 +767,34 @@ enum class Placement { Center, KeepFit, Keep };
 constexpr int kMaxDensity = 3;
 // From this density on the choice boxes, headings and the version line drop their extra height.
 constexpr int kCompactDensity = 2;
-// Shows or hides a row control (not while measuring).
+// Shows or hides a row control.
 void ShowRow(int id, bool show) {
-    if (g_measuring) return;
-    SetWindowPos(Ctl(id), nullptr, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    PlannedControl& p = Plan(id);
+    p.show = show;
+    p.setShow = true;
+}
+
+// Carries out the planned positions and marks only what changed for repainting.
+void ApplyPlan() {
+    const std::vector<PlannedControl> plan = std::move(g_plan);
+    for (const PlannedControl& p : plan) {
+        HWND ctl = Ctl(p.id);
+        if (!ctl) continue;
+        const RECT old = ControlRect(ctl);
+        const bool wasShown = (GetWindowLongPtrW(ctl, GWL_STYLE) & WS_VISIBLE) != 0;
+        const bool show = p.setShow ? p.show : wasShown;
+        const bool move = p.placed && !EqualRect(&old, &p.rc);
+        if (!move && show == wasShown) continue;
+        UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS;
+        if (!move) flags |= SWP_NOMOVE | SWP_NOSIZE;
+        if (show != wasShown) flags |= show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW;
+        SetWindowPos(ctl, nullptr, p.rc.left, p.rc.top, p.rc.right - p.rc.left, p.rc.bottom - p.rc.top, flags);
+        if (wasShown) RedrawWindow(w.hwnd, &old, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+        if (show) {
+            const RECT now = ControlRect(ctl);
+            RedrawWindow(w.hwnd, &now, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+        }
+    }
 }
 
 // Returns the window size it laid out (while measuring: the size it would take, nothing changes).
@@ -696,12 +807,7 @@ SIZE Layout(Placement placement, int density = 0) {
         return {};
     }
     const bool center = placement == Placement::Center;
-    // No WM_SETREDRAW on the window here: without redraw Windows takes it for hidden, and the mouse reaches the window
-    // behind it for a moment.
-    if (!g_measuring && g_tallCombos != (density < kCompactDensity)) {
-        g_tallCombos = density < kCompactDensity;
-        SetComboHeights();
-    }
+    g_plan.clear();
     HDC dc = GetDC(w.hwnd);
     HGDIOBJ oldFont = SelectObject(dc, w.font);
     TEXTMETRICW tm{};
@@ -866,27 +972,27 @@ SIZE Layout(Placement placement, int density = 0) {
         for (int id : {labelId, trackId, valueId}) ShowRow(id, show);
         if (show) y += rowH;
     };
-    // Height of a choice box: its window, or while measuring the field SetComboHeights would set plus its frame.
+    // Height of a choice box: the field SetComboHeights sets for this density plus its frame; the music box keeps the
+    // height it has.
     auto comboHeight = [&](int comboId) {
-        if (g_measuring) {
-            const bool tall = density < kCompactDensity && (comboId == IDC_MEDIA || comboId == IDC_LANGUAGE);
-            return u + (tall ? Scale(10) : 2) + g_measureComboFrame;
+        const bool own = comboId == IDC_MEDIA || comboId == IDC_LANGUAGE;
+        if (!own && !g_measuring) {
+            RECT comboRc{};
+            GetWindowRect(Ctl(comboId), &comboRc);
+            return static_cast<int>(comboRc.bottom - comboRc.top);
         }
-        RECT comboRc{};
-        GetWindowRect(Ctl(comboId), &comboRc);
-        return static_cast<int>(comboRc.bottom - comboRc.top);
+        return u + (own && density < kCompactDensity ? Scale(10) : 2) + (g_measuring ? g_measureComboFrame : ComboFrame());
     };
     // Label on the left, choice box on the right of the row at y; the box is centred on the row.
     auto placeCombo = [&](int off, int labelId, int comboId, int labelW, int itemsW, int rowHeight) {
         const int avail = innerW - off;
         const int comboW = std::max({avail * 2 / 5, std::min(avail - labelW - u, 22 * ave), std::min(itemsW + comboExtra, avail - labelW - u)});
         Place(labelId, x0 + off, y, avail - comboW - u / 2, rowHeight);
-        Place(comboId, x0 + innerW - comboW, y, comboW, rowH * 5);
-        Place(comboId, x0 + innerW - comboW, y + (rowHeight - comboHeight(comboId)) / 2, comboW, rowH * 5);
+        const int comboH = comboHeight(comboId);
+        Place(comboId, x0 + innerW - comboW, y + (rowHeight - comboH) / 2, comboW, comboH);
     };
     // A Premium account plays no ads: the hint replaces the ad choices (they keep their values) unless the user
     // asked to see them.
-    if (!g_measuring) w.premiumShown = premium;
     ShowRow(IDC_PREMIUM_HINT, premium);
     ShowRow(IDC_PREMIUM_SHOW, !choices);
     for (int id : {IDC_MODE_MUTE, IDC_MODE_LOWER, IDC_MODE_MUSIC}) ShowRow(id, choices);
@@ -935,7 +1041,6 @@ SIZE Layout(Placement placement, int density = 0) {
         card = {margin, y, margin + cardW, 0};
         y += vpad;
         // The taller box keeps a small even gap to the card edge, also in the compact layout.
-        placeCombo(0, labelId, comboId, labelW, itemsW, rowH);
         const int boxRowH = std::max(rowH, comboHeight(comboId) + u / 3);
         placeCombo(0, labelId, comboId, labelW, itemsW, boxRowH);
         y += boxRowH;
@@ -991,6 +1096,7 @@ SIZE Layout(Placement placement, int density = 0) {
         return Layout(placement, density + 1);
     }
     if (g_measuring) return SIZE{winW, winH};
+    w.premiumShown = premium;
     int x, yy;
     if (center) {
         x = mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - winW) / 2;
@@ -1011,8 +1117,23 @@ SIZE Layout(Placement placement, int density = 0) {
         RECT moved{x, up, x + winW, up + winH};
         if (MonitorFromRect(&moved, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(w.hwnd, MONITOR_DEFAULTTONEAREST)) yy = up;
     }
+    // No WM_SETREDRAW on the window here: without redraw Windows takes it for hidden, and the mouse reaches the window
+    // behind it for a moment.
+    if (g_tallCombos != (density < kCompactDensity)) {
+        g_tallCombos = density < kCompactDensity;
+        SetComboHeights();
+    }
+    ApplyPlan();
     SetWindowPos(w.hwnd, nullptr, x, yy, winW, winH, SWP_NOZORDER | SWP_NOACTIVATE);
-    RedrawWindow(w.hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    // The cards are drawn by the window itself, below the controls.
+    for (size_t i = 0; i < std::size(w.cards); ++i) {
+        if (EqualRect(&w.shownCards[i], &w.cards[i])) continue;
+        RECT changed{};
+        UnionRect(&changed, &w.shownCards[i], &w.cards[i]);
+        w.shownCards[i] = w.cards[i];
+        RedrawWindow(w.hwnd, &changed, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+    }
+    RedrawWindow(w.hwnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
     return SIZE{winW, winH};
 }
 
@@ -1024,11 +1145,7 @@ SIZE MeasureForDpi(UINT dpi) {
     RECT oldCards[std::size(w.cards)];
     std::copy(std::begin(w.cards), std::end(w.cards), oldCards);
     // Frame of the boxes now, scaled to the new DPI.
-    RECT box{};
-    GetWindowRect(Ctl(IDC_LANGUAGE), &box);
-    const int field = static_cast<int>(SendMessageW(Ctl(IDC_LANGUAGE), CB_GETITEMHEIGHT, static_cast<WPARAM>(-1), 0));
-    g_measureComboFrame = MulDiv(std::max(0, static_cast<int>(box.bottom - box.top) - field), static_cast<int>(dpi),
-                                 static_cast<int>(oldDpi));
+    g_measureComboFrame = MulDiv(ComboFrame(), static_cast<int>(dpi), static_cast<int>(oldDpi));
     w.dpi = dpi;
     NONCLIENTMETRICSW ncm{};
     ncm.cbSize = sizeof(ncm);
@@ -1354,6 +1471,14 @@ void OnScroll(HWND from, int code) {
 // Owner-drawn buttons get hover tracking, and Enter activates the focused one instead of the default button.
 LRESULT CALLBACK FlatButtonProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
     switch (msg) {
+        case WM_TIMER:
+            if (wParam != kToggleTimer) break;
+            if (IsIconic(w.hwnd) || GetTickCount64() - w.toggleStart >= kToggleMs) {
+                w.toggleStart = 0;
+                KillTimer(h, kToggleTimer);
+            }
+            InvalidateRect(h, nullptr, FALSE);
+            return 0;
         case WM_MOUSEMOVE:
             if (w.hotId != GetDlgCtrlID(h)) {
                 w.hotId = GetDlgCtrlID(h);
@@ -1871,6 +1996,15 @@ void DrawButton(const DRAWITEMSTRUCT* di, bool accent) {
 
 // The on/off switch: a pill track (accent fill with a light knob on the right while on, outline with the knob on the
 // left while off) and the state word below it. Drawn off screen like the buttons.
+// Thumb of the on/off switch inside its track.
+Gdiplus::RectF ToggleThumb(const RECT& track, float diameter, const ToggleState& state) {
+    const float height = static_cast<float>(track.bottom - track.top);
+    const float gap = (height - diameter) / 2;
+    const float width = diameter * (1 + state.stretch);
+    const float room = track.right - track.left - 2 * gap - width;
+    return {track.left + gap + room * state.pos, track.top + gap, width, diameter};
+}
+
 void DrawToggle(const DRAWITEMSTRUCT* di) {
     const int cx = di->rcItem.right - di->rcItem.left;
     const int cy = di->rcItem.bottom - di->rcItem.top;
@@ -1879,7 +2013,7 @@ void DrawToggle(const DRAWITEMSTRUCT* di) {
     HGDIOBJ oldBmp = SelectObject(dc, bmp);
     RECT all{0, 0, cx, cy};
     FillRect(dc, &all, w.bg);
-    const bool on = CurrentSettings().enabled;
+    const ToggleState state = ToggleNow();
     const bool pressed = (di->itemState & ODS_SELECTED) != 0;
     const bool hot = w.hotId == static_cast<int>(di->CtlID);
     HDC measure = dc;
@@ -1899,27 +2033,24 @@ void DrawToggle(const DRAWITEMSTRUCT* di) {
         Gdiplus::RectF r(track.left + border / 2, track.top + border / 2, trackW - border, trackH - border);
         Gdiplus::GraphicsPath path;
         RoundedPath(path, r, radius - border / 2);
-        COLORREF knob;
-        if (on) {
-            const COLORREF fill = pressed ? ThemeAccentPressed() : (hot ? ThemeAccentHot() : ThemeAccent());
-            Gdiplus::SolidBrush brush(ToColor(fill));
-            g.FillPath(&brush, &path);
-            knob = ThemeAccentText();
-        } else {
-            const COLORREF fill = pressed ? ThemeControlPressed() : (hot ? ThemeControlHot() : ThemeControl());
-            Gdiplus::SolidBrush brush(ToColor(fill));
-            g.FillPath(&brush, &path);
-            Gdiplus::Pen pen(ToColor(ThemeText()), border);
+        // The colours fade over with the thumb's way.
+        const int percentOn = static_cast<int>(std::lround(state.pos * 100));
+        const COLORREF onFill = pressed ? ThemeAccentPressed() : (hot ? ThemeAccentHot() : ThemeAccent());
+        const COLORREF offFill = pressed ? ThemeControlPressed() : (hot ? ThemeControlHot() : ThemeControl());
+        Gdiplus::SolidBrush brush(ToColor(BlendColor(offFill, onFill, percentOn)));
+        g.FillPath(&brush, &path);
+        if (percentOn < 100) {
+            const COLORREF line = ThemeText();
+            const BYTE alpha = static_cast<BYTE>(255 * (100 - percentOn) / 100);
+            Gdiplus::Pen pen(Gdiplus::Color(alpha, GetRValue(line), GetGValue(line), GetBValue(line)), border);
             g.DrawPath(&pen, &path);
-            knob = ThemeText();
         }
         // The knob grows a little under the mouse, like the Windows switch.
         const float knobD = trackH * (hot && !pressed ? 0.62f : 0.54f);
-        const float knobY = track.top + (trackH - knobD) / 2;
-        const float gap = (trackH - knobD) / 2;
-        const float knobX = on ? track.right - gap - knobD : track.left + gap;
-        Gdiplus::SolidBrush knobBrush(ToColor(knob));
-        g.FillEllipse(&knobBrush, knobX, knobY, knobD, knobD);
+        Gdiplus::SolidBrush knobBrush(ToColor(BlendColor(ThemeText(), ThemeAccentText(), percentOn)));
+        Gdiplus::GraphicsPath knob;
+        RoundedPath(knob, ToggleThumb(track, knobD, state), knobD / 2);
+        g.FillPath(&knobBrush, &knob);
     }
     if (ShowFocus(di)) {
         RECT focus = track;
@@ -1983,6 +2114,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             w.countText.clear();
             w.countFrom.clear();
             w.countRollStart = 0;
+            w.toggleOn = CurrentSettings().enabled;
+            w.toggleStart = 0;
             Gdiplus::GdiplusStartupInput input;
             Gdiplus::GdiplusStartup(&w.gdiplus, &input, nullptr);
             w.bg = CreateSolidBrush(ThemeBackground());
@@ -2054,11 +2187,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             else if (wParam == SPI_SETNONCLIENTMETRICS) {
                 // Text size or system font changed.
                 MakeFonts();
+                InvalidateAll();
                 Layout(Placement::KeepFit);
             }
             return 0;
         case WM_THEMECHANGED:
             MakeFonts();
+            InvalidateAll();
             Layout(Placement::KeepFit);
             return 0;
         case WM_SYSCOLORCHANGE:
@@ -2121,6 +2256,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 }  // namespace
 
 HWND SettingsWindowHandle() { return w.hwnd; }
+
+#ifdef ADMUTIFY_REVIEW
+void SettingsWindowTogglePosition(float* pos, float* stretch) {
+    const ToggleState now = ToggleNow();
+    *pos = now.pos;
+    *stretch = now.stretch;
+}
+#endif
 
 void SettingsWindowUpdateCounter() {
     if (w.hwnd) UpdateCounterText(true);
