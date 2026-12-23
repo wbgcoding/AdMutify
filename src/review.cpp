@@ -463,6 +463,108 @@ int RunPremiumShowTest() {
     return failures ? 1 : 0;
 }
 
+// "Without tray icon" depends on "Start with Windows": it is greyed while that is off and keeps its value.
+int RunStartupRowTest() {
+    SetThemeOverride(1);
+    Settings s;
+    s.language = Language::English;
+    s.hideTray = true;
+    AppUseInMemorySettings(s);
+    SetLanguage(s.language);
+    SetAutostart(false);
+    OpenSettingsWindow();
+    PumpFor(600);
+    HWND hwnd = SettingsWindowHandle();
+    if (!hwnd) return 2;
+    HWND autostart = GetDlgItem(hwnd, IDC_AUTOSTART);
+    HWND hideTray = GetDlgItem(hwnd, IDC_HIDETRAY);
+    int failures = 0;
+    auto expect = [&](bool enabled, const char* when) {
+        if ((IsWindowEnabled(hideTray) != FALSE) != enabled) {
+            Print(std::string("wrong enabled state ") + when + "\n");
+            ++failures;
+        }
+        if (SendMessageW(hideTray, BM_GETCHECK, 0, 0) != BST_CHECKED || !CurrentSettings().hideTray) {
+            Print(std::string("the value changed ") + when + "\n");
+            ++failures;
+        }
+    };
+    expect(false, "with autostart off");
+    SendMessageW(autostart, BM_CLICK, 0, 0);
+    PumpFor(200);
+    expect(true, "after switching autostart on");
+    // Switched off from outside while the window is in the background.
+    SetAutostart(false);
+    SendMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE, 0);
+    expect(false, "after an outside change");
+    RECT a{}, b{};
+    GetWindowRect(autostart, &a);
+    GetWindowRect(hideTray, &b);
+    if (b.left <= a.left) {
+        Print("the dependent option is not indented\n");
+        ++failures;
+    }
+    DestroyWindow(hwnd);
+    PumpFor(100);
+    Print(failures ? "startup row test failed\n" : "startup row test ok\n");
+    return failures ? 1 : 0;
+}
+
+// Focus comes back to the control that had it, a quick double click on the switch counts twice, and a language change
+// while minimized is laid out on restore.
+int RunWindowStateTest() {
+    SetThemeOverride(1);
+    Settings s;
+    s.language = Language::English;
+    AppUseInMemorySettings(s);
+    SetLanguage(s.language);
+    OpenSettingsWindow();
+    PumpFor(600);
+    HWND hwnd = SettingsWindowHandle();
+    if (!hwnd) return 2;
+    int failures = 0;
+    auto expect = [&](bool ok, const char* what) {
+        if (ok) return;
+        Print(std::string("failed: ") + what + "\n");
+        ++failures;
+    };
+    HWND toggle = GetDlgItem(hwnd, IDC_ENABLED);
+    SetFocus(toggle);
+    SendMessageW(hwnd, WM_ACTIVATE, WA_INACTIVE, 0);
+    SetFocus(hwnd);
+    expect(GetFocus() == toggle, "focus returns to the switch");
+
+    const bool enabled = CurrentSettings().enabled;
+    const LPARAM at = MAKELPARAM(10, 10);
+    SendMessageW(toggle, WM_LBUTTONDOWN, MK_LBUTTON, at);
+    SendMessageW(toggle, WM_LBUTTONUP, 0, at);
+    expect(CurrentSettings().enabled != enabled, "first click switches");
+    SendMessageW(toggle, WM_LBUTTONDBLCLK, MK_LBUTTON, at);
+    SendMessageW(toggle, WM_LBUTTONUP, 0, at);
+    expect(CurrentSettings().enabled == enabled, "second quick click switches back");
+
+    ShowWindow(hwnd, SW_MINIMIZE);
+    PumpFor(300);
+    s.language = Language::Polish;
+    s.mode = Mode::Music;
+    AppUseInMemorySettings(s);
+    SetLanguage(s.language);
+    SettingsWindowReload();
+    ShowWindow(hwnd, SW_RESTORE);
+    PumpFor(500);
+    RECT client{}, close{};
+    GetClientRect(hwnd, &client);
+    GetWindowRect(GetDlgItem(hwnd, IDC_CLOSE), &close);
+    MapWindowPoints(nullptr, hwnd, reinterpret_cast<POINT*>(&close), 2);
+    expect(IsWindowVisible(GetDlgItem(hwnd, IDC_MUSIC_PATH)) != FALSE, "music rows show after restore");
+    expect(close.bottom <= client.bottom && close.right <= client.right && close.bottom + close.bottom - close.top > client.bottom,
+           "window size fits the content after restore");
+    DestroyWindow(hwnd);
+    PumpFor(100);
+    Print(failures ? "window state test failed\n" : "window state test ok\n");
+    return failures ? 1 : 0;
+}
+
 // True when the button's text fits inside it with half a line height of air on each side (hidden buttons pass).
 bool ButtonTextFits(HWND button) {
     if (!IsWindowVisible(button)) return true;
@@ -584,6 +686,8 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
     bool comboTest = false;
     bool musicTest = false;
     bool premiumShowTest = false;
+    bool startupRowTest = false;
+    bool windowStateTest = false;
     for (int i = 1; i < argc; ++i) {
         std::wstring_view a = argv[i];
         if (a == L"--review" && i + 1 < argc && std::wstring_view(argv[i + 1]) == L"ids") {
@@ -613,6 +717,10 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
             musicTest = true;
         } else if (a == L"--premium-show-test") {
             premiumShowTest = true;
+        } else if (a == L"--startup-row-test") {
+            startupRowTest = true;
+        } else if (a == L"--window-state-test") {
+            windowStateTest = true;
         } else if (a == L"--crash-test") {
             crash = true;
         } else if (a == L"--crash-test-nothread") {
@@ -657,6 +765,19 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
         exitCode = RunPremiumShowTest();
+        return true;
+    }
+
+    if (startupRowTest) {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
+        exitCode = RunStartupRowTest();
+        return true;
+    }
+    if (windowStateTest) {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
+        exitCode = RunWindowStateTest();
         return true;
     }
 

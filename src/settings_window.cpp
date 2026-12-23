@@ -69,6 +69,10 @@ struct Win {
     RECT cards[4]{};
     // The layout shows the Premium hint instead of the ad choices.
     bool premiumShown = false;
+    // A layout was asked for while minimized; done on restore.
+    bool layoutStale = false;
+    // The control that had the focus when the window was left.
+    HWND lastFocus = nullptr;
     // "Show settings" was clicked: the ad choices show despite Premium until the window closes.
     bool premiumExpanded = false;
     // Rolling counter: the number shown, the one it rolls away from and when the roll started (0 = still).
@@ -388,6 +392,14 @@ void UpdateSliderEnabled(const Settings& s) {
     for (int id : {IDC_PERCENT_VALUE, IDC_MEDIA_PERCENT_LABEL, IDC_MEDIA_PERCENT_VALUE}) InvalidateRect(Ctl(id), nullptr, TRUE);
 }
 
+// Starting without a tray icon only matters while AdMutify starts with Windows; the choice keeps its value.
+void LoadAutostart() {
+    const bool on = IsAutostartEnabled();
+    SendMessageW(Ctl(IDC_AUTOSTART), BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
+    if (!on && GetFocus() == Ctl(IDC_HIDETRAY)) SetFocus(Ctl(IDC_AUTOSTART));
+    EnableWindow(Ctl(IDC_HIDETRAY), on);
+}
+
 bool MusicIsFolder(AdMusic m) { return m == AdMusic::Shuffle || m == AdMusic::Order; }
 
 // The chosen file or folder, or a grey note that none is chosen; the tooltip carries the full path.
@@ -667,6 +679,11 @@ void ShowRow(int id, bool show) {
 
 // Returns the window size it laid out (while measuring: the size it would take, nothing changes).
 SIZE Layout(Placement placement, int density = 0) {
+    // Minimized, the window rectangle is only its parking spot.
+    if (!g_measuring && IsIconic(w.hwnd)) {
+        w.layoutStale = true;
+        return {};
+    }
     const bool center = placement == Placement::Center;
     // WM_SETREDRAW TRUE on a hidden window makes it visible (while still being created, before the theme is set).
     const bool pauseRedraw = !g_measuring && IsWindowVisible(w.hwnd) != FALSE;
@@ -768,7 +785,7 @@ SIZE Layout(Placement placement, int density = 0) {
     const int headerTextX = toggleW + u;
     int need = std::max({2 * pad + headerTextX + std::max({TextWidth(dc, w.bigFont, IDC_ADS_COUNT), TextWidth(dc, w.font, IDC_ADS_CAPTION),
                                                  statusTextW}) + u,
-                         indent + std::max({TextWidth(dc, w.font, IDC_AUTOSTART), TextWidth(dc, w.font, IDC_HIDETRAY),
+                         indent + std::max({TextWidth(dc, w.font, IDC_AUTOSTART), indent + TextWidth(dc, w.font, IDC_HIDETRAY),
                                             TextWidth(dc, w.font, IDC_MODE_MUTE), TextWidth(dc, w.font, IDC_MODE_MUSIC)}) + u,
                          indent + lowerTextW + u + sliderMin + valW,
                          mediaLevelLabelW + u + sliderMin + valW,
@@ -786,12 +803,12 @@ SIZE Layout(Placement placement, int density = 0) {
     const int x0 = margin + pad;
     const int innerW = cardW - 2 * pad;
     // Row height of a label that may wrap: one line keeps the standard row.
-    auto wrapRowH = [&](int id) {
-        const int lines = WrappedLines(dc, w.font, id, innerW - indent - u);
+    auto wrapRowH = [&](int id, int off = 0) {
+        const int lines = WrappedLines(dc, w.font, id, innerW - off - indent - u);
         return std::max(rowH, lines * u + u * 2 / 3);
     };
     const int autostartH = wrapRowH(IDC_AUTOSTART);
-    const int hideTrayH = wrapRowH(IDC_HIDETRAY);
+    const int hideTrayH = wrapRowH(IDC_HIDETRAY, indent);
     const int muteH = wrapRowH(IDC_MODE_MUTE);
     const int musicH = wrapRowH(IDC_MODE_MUSIC);
     // Premium: a hint of at most two lines, and a button that shows the ad choices anyway until the window closes.
@@ -926,7 +943,8 @@ SIZE Layout(Placement placement, int density = 0) {
     y += vpad;
     Place(IDC_AUTOSTART, x0, y, innerW, autostartH);
     y += autostartH;
-    Place(IDC_HIDETRAY, x0, y, innerW, hideTrayH);
+    // Depends on the option above, so it is indented below it.
+    Place(IDC_HIDETRAY, x0 + indent, y, innerW - indent, hideTrayH);
     y += hideTrayH + vpad;
     w.cards[3].bottom = y;
     y += sectionGap;
@@ -1032,7 +1050,7 @@ SIZE MeasureForDpi(UINT dpi) {
 void LoadFromSettings() {
     w.loading = true;
     const Settings& s = CurrentSettings();
-    SendMessageW(Ctl(IDC_AUTOSTART), BM_SETCHECK, IsAutostartEnabled() ? BST_CHECKED : BST_UNCHECKED, 0);
+    LoadAutostart();
     SendMessageW(Ctl(IDC_HIDETRAY), BM_SETCHECK, s.hideTray ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(Ctl(IDC_MODE_MUTE), BM_SETCHECK, s.mode == Mode::Mute ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(Ctl(IDC_MODE_LOWER), BM_SETCHECK, s.mode == Mode::Lower ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -1085,6 +1103,8 @@ void OnReset() {
     }
     DisarmReset();
     if (!SetAutostart(false)) MessageBoxW(w.hwnd, Str(StrId::ErrAutostart), L"AdMutify", MB_OK | MB_ICONWARNING);
+    // Exit from the tray menu while the message was open.
+    if (!w.hwnd) return;
     CommitSettings(Settings{}, true);
     ApplyTexts();
     LoadFromSettings();
@@ -1178,6 +1198,16 @@ void ApplyPlanLayout() {
         SetFocus(IsWindowVisible(Ctl(IDC_PREMIUM_SHOW)) ? Ctl(IDC_PREMIUM_SHOW) : CheckedModeRadio());
 }
 
+// Where the focus goes when the window gets it back; null before any control had it.
+HWND FocusTarget() {
+    HWND h = w.lastFocus;
+    if (!h) return nullptr;
+    const int id = GetDlgCtrlID(h);
+    if (id == IDC_HIDETRAY && !IsWindowEnabled(h)) return Ctl(IDC_AUTOSTART);
+    if (id == IDC_MODE_MUTE || id == IDC_MODE_LOWER || id == IDC_MODE_MUSIC) h = CheckedModeRadio();
+    return IsWindowVisible(h) && IsWindowEnabled(h) ? h : Ctl(IDC_ENABLED);
+}
+
 void OnCommand(int id, int code) {
     if (w.loading) return;
     Settings s = CurrentSettings();
@@ -1185,10 +1215,8 @@ void OnCommand(int id, int code) {
         case IDC_AUTOSTART:
             if (code == BN_CLICKED) {
                 bool want = SendMessageW(Ctl(id), BM_GETCHECK, 0, 0) == BST_CHECKED;
-                if (!SetAutostart(want)) {
-                    MessageBoxW(w.hwnd, Str(StrId::ErrAutostart), L"AdMutify", MB_OK | MB_ICONWARNING);
-                    SendMessageW(Ctl(id), BM_SETCHECK, IsAutostartEnabled() ? BST_CHECKED : BST_UNCHECKED, 0);
-                }
+                if (!SetAutostart(want)) MessageBoxW(w.hwnd, Str(StrId::ErrAutostart), L"AdMutify", MB_OK | MB_ICONWARNING);
+                if (w.hwnd) LoadAutostart();
             }
             break;
         case IDC_ENABLED:
@@ -1321,6 +1349,10 @@ LRESULT CALLBACK FlatButtonProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, 
         case WM_MOUSELEAVE:
             if (w.hotId == GetDlgCtrlID(h)) w.hotId = 0;
             InvalidateRect(h, nullptr, FALSE);
+            break;
+        case WM_LBUTTONDBLCLK:
+            // Two quick clicks are two clicks, except on reset, where they would confirm it unseen.
+            if (GetDlgCtrlID(h) != IDC_RESET) msg = WM_LBUTTONDOWN;
             break;
         case WM_KILLFOCUS:
             if (GetDlgCtrlID(h) == IDC_RESET) DisarmReset();
@@ -2016,11 +2048,25 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_SYSCOLORCHANGE:
         case WM_DWMCOLORIZATIONCOLORCHANGED: RefreshTheme(); return 0;
         case WM_SIZE:
-            if (wParam == SIZE_RESTORED && SpotifyPremium() != w.premiumShown) ApplyPlanLayout();
+            if (wParam == SIZE_RESTORED && (w.layoutStale || SpotifyPremium() != w.premiumShown)) {
+                w.layoutStale = false;
+                ApplyPlanLayout();
+            }
             break;
         case WM_ACTIVATE:
-            if (LOWORD(wParam) == WA_INACTIVE) DisarmReset();
+            if (LOWORD(wParam) == WA_INACTIVE) {
+                DisarmReset();
+                HWND focus = GetFocus();
+                if (focus && IsChild(hwnd, focus)) w.lastFocus = focus;
+            } else {
+                // Task Manager may have switched the startup entry while the window was in the background.
+                LoadAutostart();
+            }
             break;
+        case WM_SETFOCUS:
+            // Coming back puts the focus on the window itself: pass it on to the control that had it, or keys go nowhere.
+            if (HWND target = FocusTarget()) SetFocus(target);
+            return 0;
         case WM_TIMER:
             if (wParam == kResetTimer) DisarmReset();
             return 0;
@@ -2031,6 +2077,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             w.premiumExpanded = false;
             w.tip = nullptr;
             w.hwnd = nullptr;
+            w.lastFocus = nullptr;
+            w.layoutStale = false;
             w.hotId = 0;
             return 0;
         case WM_NCDESTROY:
@@ -2126,6 +2174,8 @@ void OpenSettingsWindow() {
                                 nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!hwnd) return;
     ShowWindow(hwnd, SW_SHOW);
+    // The first call of a process follows how it was started: launched hidden, the window would stay invisible.
+    if (!IsWindowVisible(hwnd)) ShowWindow(hwnd, SW_SHOW);
     SetForegroundWindow(hwnd);
 }
 
