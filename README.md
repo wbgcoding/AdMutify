@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/preview.png" alt="AdMutify: mutes Spotify while ads play" width="900">
+  <img src=".github/images/preview.png" alt="AdMutify: mutes Spotify while ads play" width="900">
 </p>
 
 <h1 align="center">AdMutify</h1>
@@ -35,12 +35,12 @@ AdMutify is a tiny Windows tray tool that mutes the Spotify desktop app while an
 
 Get the latest version from the [Releases](../../releases) page:
 
-- `AdMutify-Setup-<version>.exe`: installer, for the current user or for all users. Running a newer setup updates an existing installation in place. The installer can also do a portable installation.
+- `AdMutify-Setup-<version>.exe`: installer, for the current user or for all users. Running a newer installer updates an existing installation in place. The installer can also do a portable installation.
 - `AdMutify.exe`: portable version, a single file. Put it anywhere and run it. Settings are stored next to the program.
 
 Windows 10 22H2 or Windows 11, x64. The executable is not code signed yet, so Windows SmartScreen may show a warning on first start. Each release lists the SHA-256 checksums of its files in `SHA256SUMS.txt`.
 
-Silent installation and other setup switches are described in [installer/README.md](installer/README.md).
+Silent installation and other installer switches are described in [installer/README.md](installer/README.md).
 
 ## How it works
 
@@ -59,12 +59,12 @@ AdMutify does not modify Spotify in any way: no patching, no code injection, no 
 | During videos | Do nothing, lower Spotify, mute Spotify or pause Spotify while a browser or video player in another app plays sound for a few seconds. Off by default. Lowering uses its own "Lower to" level (0 to 90 percent). Pausing continues playback when the video ends. |
 | Language | System (follows Windows), or one of English, Deutsch, Español, Português (Brasil), Italiano, Nederlands, Polski, Türkçe, 日本語 and 简体中文. The installer speaks the same languages. |
 | Start with Windows | Adds AdMutify to your Windows startup apps. |
-| No tray icon when starting with Windows | AdMutify runs invisibly after the Windows start. Open it again to show the icon. Starting it yourself always shows the icon. |
+| Without tray icon | Available while "Start with Windows" is on: AdMutify then runs invisibly after the Windows start. Open it again to show the icon. Starting it yourself always shows the icon. |
 | Reset settings | Restores all defaults and turns off start with Windows. The first click turns the button red and asks "Reset settings?"; a second click within 4 seconds resets. Waiting, Esc or leaving the button cancels. |
 
-Settings are stored in `%APPDATA%\AdMutify` (portable: next to the exe), logs in `%LOCALAPPDATA%\AdMutify\logs` (portable: in `logs` next to the exe). Uninstalling asks whether these should be deleted too.
+Settings are stored in `%APPDATA%\AdMutify` (portable: next to the program), logs in `%LOCALAPPDATA%\AdMutify\logs` (portable: in `logs` next to the program). Uninstalling asks whether these should be deleted too.
 
-All settings can also be changed by hand in `settings.ini` in that folder; it is sorted by topic, and a short comment above each line explains its values and names the standard value. Exit AdMutify before editing, the changes apply at the next start.
+All settings can also be changed by hand in `settings.ini` in that folder; it is sorted by topic, and a short comment above each line explains its values and names the default. Exit AdMutify before editing, the changes apply at the next start.
 
 ## Privacy
 
