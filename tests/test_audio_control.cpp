@@ -260,3 +260,34 @@ TEST(audio_state_file_newer_version_is_kept) {
     }
     SetTargetProcessName(L"Spotify.exe");
 }
+
+TEST(audio_state_file_locked_at_start_is_read_later) {
+    SetTargetProcessName(L"AdMutifyNoSuchProcess.exe");
+    {
+        AudioControl ac;
+        ac.Init(nullptr);
+        const std::wstring path = StatePath();
+        EnsureDirectory(DataDir());
+        SavedSession rec;
+        rec.deviceId = L"no-such-device";
+        rec.instanceId = L"i";
+        rec.sessionId = L"s";
+        FILETIME ft;
+        GetSystemTimeAsFileTime(&ft);
+        rec.savedAt = UnixFromFileTimeTicks((static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime);
+        CHECK(WriteFileAtomic(path, FormatStateFile({rec})));
+        HANDLE lock = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        CHECK(lock != INVALID_HANDLE_VALUE);
+        CHECK(ac.RestoreFromStateFile() == 0);
+        CHECK(ac.PendingCount() == 0);
+        // A restore with nothing applied must not remove the records nobody has read yet.
+        ac.Restore();
+        CloseHandle(lock);
+        CHECK(GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES);
+        CHECK(ac.Apply(Mode::Mute, 20) == 0);
+        CHECK(ac.PendingCount() == 1);
+        ac.Shutdown();
+        DeleteFileW(path.c_str());
+    }
+    SetTargetProcessName(L"Spotify.exe");
+}

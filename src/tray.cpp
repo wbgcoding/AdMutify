@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #include "app_messages.h"
+#include "crash.h"
 #include "resource.h"
 #include "strings.h"
 #include "theme.h"
@@ -256,8 +257,9 @@ void DestroyTrayMenu(HMENU menu) {
     DestroyMenu(menu);
 }
 
-void Tray::Init(HWND hwnd, HINSTANCE inst) {
+void Tray::Init(HWND hwnd, HINSTANCE inst, UINT_PTR retryTimer) {
     hwnd_ = hwnd;
+    retryTimer_ = retryTimer;
     inst_ = inst;
     ReloadIcons();
 }
@@ -294,7 +296,8 @@ void Tray::FillData(NOTIFYICONDATAW& nid) const {
 bool Tray::Add() {
     NOTIFYICONDATAW nid{};
     FillData(nid);
-    if (!Shell_NotifyIconW(NIM_ADD, &nid)) return false;
+    // A busy shell can time out and still have added the icon; then the add keeps failing, but a change works.
+    if (!Shell_NotifyIconW(NIM_ADD, &nid) && !Shell_NotifyIconW(NIM_MODIFY, &nid)) return false;
     nid.uVersion = NOTIFYICON_VERSION_4;
     Shell_NotifyIconW(NIM_SETVERSION, &nid);
     return true;
@@ -302,7 +305,28 @@ bool Tray::Add() {
 
 void Tray::Show() {
     wantVisible_ = true;
+    retries_ = 0;
+    AddOrRetry();
+}
+
+void Tray::AddOrRetry() {
     if (!visible_) visible_ = Add();
+    if (visible_ || retries_ >= kMaxAddRetries) {
+        KillTimer(hwnd_, retryTimer_);
+        return;
+    }
+    // Each call can block on a hanging shell, so the tries get rarer.
+    SetTimer(hwnd_, retryTimer_, kAddRetryMs * static_cast<UINT>(retries_ + 1), nullptr);
+}
+
+void Tray::OnRetryTimer() {
+    if (!wantVisible_) {
+        KillTimer(hwnd_, retryTimer_);
+        return;
+    }
+    ++retries_;
+    AddOrRetry();
+    if (visible_) Log("tray_icon_added retry=%d", retries_);
 }
 
 void Tray::Hide() {
@@ -313,6 +337,7 @@ void Tray::Hide() {
     }
     if (!wantVisible_ && !visible_) return;
     wantVisible_ = false;
+    KillTimer(hwnd_, retryTimer_);
     NOTIFYICONDATAW nid{};
     nid.cbSize = sizeof(nid);
     nid.hWnd = hwnd_;
@@ -330,7 +355,9 @@ void Tray::OnTaskbarCreated() {
     nid.hWnd = hwnd_;
     nid.uID = kTrayId;
     Shell_NotifyIconW(NIM_DELETE, &nid);
-    visible_ = Add();
+    visible_ = false;
+    retries_ = 0;
+    AddOrRetry();
 }
 
 void Tray::Update(TrayIconKind kind, const std::wstring& tooltip) {

@@ -32,12 +32,15 @@ bool TrayMenuDraw(const DRAWITEMSTRUCT* di);
 
 class Tray {
 public:
-    void Init(HWND hwnd, HINSTANCE inst);
+    // retryTimer: timer id on hwnd; its WM_TIMER goes to OnRetryTimer.
+    void Init(HWND hwnd, HINSTANCE inst, UINT_PTR retryTimer);
     bool Visible() const { return visible_; }
     void Show();
     void Hide();
-    // Re-adds the icon after the shell restarted, or when the first add failed.
+    // Re-adds the icon after the shell restarted.
     void OnTaskbarCreated();
+    // The shell refused the icon (busy at sign-in): tries again a limited number of times.
+    void OnRetryTimer();
     void ReloadIcons();
     void Update(TrayIconKind kind, const std::wstring& tooltip);
     // Shows the menu at the given screen position and returns the chosen command (0 for none).
@@ -47,12 +50,18 @@ private:
     void FillData(struct _NOTIFYICONDATAW& nid) const;
     HICON IconFor(TrayIconKind kind) const;
     bool Add();
+    void AddOrRetry();
+
+    static constexpr UINT kAddRetryMs = 2000;
+    static constexpr int kMaxAddRetries = 10;
 
     HWND hwnd_ = nullptr;
     HINSTANCE inst_ = nullptr;
     bool visible_ = false;
     // Set by Show: the icon should exist even if the shell refused the add so far.
     bool wantVisible_ = false;
+    UINT_PTR retryTimer_ = 0;
+    int retries_ = 0;
     TrayIconKind kind_ = TrayIconKind::On;
     std::wstring tooltip_;
     HICON icons_[3] = {};

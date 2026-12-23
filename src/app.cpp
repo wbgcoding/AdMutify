@@ -38,6 +38,8 @@ constexpr UINT_PTR kTimerMediaSettle = 7;
 // While in Ad: checks that Spotify's window and sound are still there (see AdSessionGuard).
 constexpr UINT_PTR kTimerAdCheck = 8;
 constexpr UINT kAdCheckMs = 2000;
+// The shell refused the tray icon: tried again by Tray.
+constexpr UINT_PTR kTimerTrayRetry = 9;
 constexpr UINT kRestoreRetryMs = 2000;
 constexpr int kMaxRestoreRetries = 15;
 constexpr UINT kMediaPollMs = 500;
@@ -151,6 +153,13 @@ void DoApply(Mode mode, int percent, Reason reason) {
     Log("apply mode=%s percent=%d sessions=%d reason=%s", ModeName(mode), percent, n, ReasonName(reason));
 }
 
+void StartRestoreRetry() {
+    if (g.closing || g.restoreRetryRunning) return;
+    g.restoreRetryRunning = true;
+    g.restoreRetries = 0;
+    SetTimer(g.hwnd, kTimerRestoreRetry, kRestoreRetryMs, nullptr);
+}
+
 void DoRestore() {
     int userChanged = 0;
     int n = g.audio.Restore(&userChanged);
@@ -158,11 +167,7 @@ void DoRestore() {
         ReasonName(g.appliedReason));
     g.applied = false;
     g.appliedReason = Reason::None;
-    if (g.audio.PendingCount() > 0 && !g.closing && !g.restoreRetryRunning) {
-        g.restoreRetryRunning = true;
-        g.restoreRetries = 0;
-        SetTimer(g.hwnd, kTimerRestoreRetry, kRestoreRetryMs, nullptr);
-    }
+    if (g.audio.PendingCount() > 0) StartRestoreRetry();
 }
 
 void StopRestoreRetry() {
@@ -179,7 +184,7 @@ void OnRestoreRetry() {
     g.audio.WatchSessions();
     const int after = g.audio.PendingCount();
     ++g.restoreRetries;
-    if (after == 0) {
+    if (after == 0 && !g.audio.StateUnread()) {
         Log("restore_retry n=%d", g.restoreRetries);
         StopRestoreRetry();
     } else if (g.restoreRetries >= kMaxRestoreRetries) {
@@ -618,6 +623,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 Reevaluate();
             } else if (wParam == kTimerMusic) {
                 g.music.OnTimer();
+            } else if (wParam == kTimerTrayRetry) {
+                g.tray.OnRetryTimer();
             } else if (wParam == kTimerRestoreRetry) {
                 OnRestoreRetry();
             } else if (wParam == kTimerTraceWindows) {
@@ -798,7 +805,7 @@ namespace {
 void StartRunning(HINSTANCE inst, const AppOptions& options, const LoadResult& loaded) {
     if (g.settings.darkMenus) ApplyMenuAppMode(1);
 
-    g.tray.Init(g.hwnd, inst);
+    g.tray.Init(g.hwnd, inst, kTimerTrayRetry);
     g.trayReady = true;
     if (TraceEnabled()) SetTimer(g.hwnd, kTimerTraceWindows, kTraceWindowsMs, nullptr);
     UpdateTray();
@@ -912,6 +919,8 @@ int RunApp(HINSTANCE inst, const AppOptions& options) {
         Log("start_aborted reason=closed");
     } else {
         StartRunning(inst, options, loaded);
+        // A leftover mute must not wait for the next ad only because the file was locked just now.
+        if (g.audio.StateUnread()) StartRestoreRetry();
     }
 
     MSG msg{};

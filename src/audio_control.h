@@ -72,6 +72,8 @@ public:
     int RestoreFromStateFile(bool* fileIgnored = nullptr);
     // Records still waiting for their session to come back.
     int PendingCount() const;
+    // state.ini could not be read yet; WatchSessions and Apply try again.
+    bool StateUnread() const;
 
     bool IsSpotifyAudioActive();
     // True while a Spotify session is active and its meter shows sound.
@@ -90,6 +92,8 @@ public:
     bool RestoreUnsafe();
 
 private:
+    int LoadStateFile(bool* fileIgnored, int tries);
+
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

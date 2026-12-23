@@ -314,6 +314,8 @@ struct AudioControl::Impl {
     bool crashSlotsFull = false;
     bool registerFailedLogged = false;
     bool stateWriteFailing = false;
+    // state.ini could not be read at start (locked): its records are taken over before the next write replaces it.
+    bool stateUnread = false;
     wchar_t statePath[MAX_PATH * 2] = {};
     // Activating a session manager per endpoint is slow, so the list is kept until a device change
     // (set from the notification thread) or a failed read marks it stale.
@@ -512,6 +514,8 @@ struct AudioControl::Impl {
         for (auto& e : entries)
             if (e->applied) list.push_back(Saved(*e));
         for (const SavedSession& p : pending) list.push_back(p);
+        // Nothing of our own to save: the unread records stay for the next try.
+        if (stateUnread && list.empty()) return true;
         std::wstring path = StatePath();
         SetStatePath(path);
         bool ok = true;
@@ -525,6 +529,7 @@ struct AudioControl::Impl {
         } else ok = WriteFileAtomic(path, FormatStateFile(list), &err);
         if (!ok && !stateWriteFailing) Log("state_write_failed err=%lu", err);
         stateWriteFailing = !ok;
+        if (ok) stateUnread = false;
         return ok;
     }
 
@@ -559,6 +564,10 @@ struct AudioControl::Impl {
             for (auto& dev : Devices()) {
                 for (auto& s : SessionsOf(dev, false)) {
                     if (IsAppliedEntry(dev.id, s.instanceId)) continue;
+                    // An ended session still answers with the value just written to it, but the restarted app does not
+                    // follow it: the record waits for the new session.
+                    AudioSessionState st = AudioSessionStateInactive;
+                    if (SUCCEEDED(s.ctrl->GetState(&st)) && st == AudioSessionStateExpired) continue;
                     for (size_t i = 0; i < pending.size(); ++i) {
                         const SavedSession& p = pending[i];
                         if (p.deviceId != dev.id) continue;
@@ -889,7 +898,8 @@ void AudioControl::Shutdown() {
 int AudioControl::Apply(Mode mode, int percent) {
     if (CrashInProgress()) return 0;
     // A restarted app can come back with the mute AdMutify left behind: undo that before reading old values.
-    impl_->ResolvePending();
+    if (impl_->stateUnread) LoadStateFile(nullptr, 1);
+    else impl_->ResolvePending();
     std::vector<Entry*> fresh;
     for (auto& dev : impl_->Devices()) {
         for (auto& s : impl_->SessionsOf(dev, true)) {
@@ -990,23 +1000,32 @@ int AudioControl::ChangeLevel(int percent) {
 }
 
 int AudioControl::RestoreFromStateFile(bool* fileIgnored) {
+    // A file locked at start (scanner, sync client) is retried briefly, then once more before the next reaction.
+    return LoadStateFile(fileIgnored, 3);
+}
+
+int AudioControl::LoadStateFile(bool* fileIgnored, int tries) {
+    impl_->stateUnread = false;
     if (fileIgnored) *fileIgnored = false;
     std::string text;
     const std::wstring path = StatePath();
-    // A file locked at start (scanner, sync client) is retried briefly; a missing file means nothing to restore.
-    constexpr int kReadTries = 3;
+    // A missing file means nothing to restore.
     for (int attempt = 1; !ReadFileUtf8(path, text); ++attempt) {
         const unsigned long err = GetLastError();
         if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) return 0;
         Log("state_read_failed err=%lu try=%d", err, attempt);
-        if (attempt >= kReadTries) return 0;
+        if (attempt >= tries) {
+            impl_->stateUnread = true;
+            return impl_->ResolvePending();
+        }
         Sleep(200);
     }
     std::vector<SavedSession> saved;
     bool newer = false;
     if (!ParseStateFile(text, saved, &newer)) {
         if (fileIgnored) *fileIgnored = true;
-        // A newer version's records cannot be read here, but that version can still restore them later.
+        // A newer version's records cannot be read here. They stay for that version until the next reaction here
+        // writes its own.
         if (newer) Log("state_file_newer_kept");
         else DeleteFileW(path.c_str());
         return 0;
@@ -1024,6 +1043,8 @@ int AudioControl::RestoreFromStateFile(bool* fileIgnored) {
     for (const SavedSession& sv : saved) impl_->AddPending(sv);
     return impl_->ResolvePending(true);
 }
+
+bool AudioControl::StateUnread() const { return impl_->stateUnread; }
 
 int AudioControl::PendingCount() const { return static_cast<int>(impl_->pending.size()); }
 
@@ -1125,7 +1146,8 @@ bool AudioControl::HasAppliedSessions() const {
 void AudioControl::WatchSessions() {
     impl_->devicePostQueued = false;
     impl_->Prune();
-    impl_->ResolvePending();
+    if (impl_->stateUnread) LoadStateFile(nullptr, 1);
+    else impl_->ResolvePending();
     impl_->RegisterDeviceNotifications();
     for (auto& dev : impl_->Devices())
         for (auto& s : impl_->SessionsOf(dev, true)) impl_->GetOrAdd(dev.id, s);
@@ -1153,8 +1175,9 @@ bool AudioControl::RestoreUnsafe() {
     }
     // The crash handler never rewrites files: pending records stay on disk for the next start, and so does
     // the record of a session that could not be restored here.
-    if (allRestored && impl_->statePath[0] && !impl_->crashSlotsFull && impl_->pending.empty()) DeleteFileW(impl_->statePath);
-    return allRestored && !impl_->crashSlotsFull && impl_->pending.empty();
+    const bool clean = allRestored && !impl_->crashSlotsFull && impl_->pending.empty() && !impl_->stateUnread;
+    if (clean && impl_->statePath[0]) DeleteFileW(impl_->statePath);
+    return clean;
 }
 
 bool RestoreAudioUnsafe() {

@@ -408,7 +408,12 @@ struct AdMusicPlayer::Impl {
     void Fail() {
         resumeAt = 0;
         list.RemoveCurrent();
-        if (list.Empty()) listLoaded = false;
+        if (list.Empty()) {
+            // A round read ahead holds the same dead tracks: the folder is read again instead.
+            listLoaded = false;
+            haveNextRound = false;
+            nextRound.clear();
+        }
         if (list.Empty() || ++errors >= kMaxErrors) {
             ReleaseEngine(false);
             return;

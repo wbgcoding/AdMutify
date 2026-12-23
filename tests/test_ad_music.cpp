@@ -227,7 +227,7 @@ TEST(ad_music_settings_roundtrip) {
     s.adMusic = AdMusic::Shuffle;
     CHECK(FormatSettings(s).find("\r\nversion=2\r\n") != std::string::npos);
     CHECK(FormatSettings(s).rfind("# AdMutify settings", 0) == 0);
-    CHECK(FormatSettings(s).find("[standard: mute]") != std::string::npos);
+    CHECK(FormatSettings(s).find("[default: mute]") != std::string::npos);
     s.adMusicPath = L"D:\\Musik\\Pausen \u00fc \u65e5\u672c\\";
     s.adMusicVolume = 35;
     Settings back;
