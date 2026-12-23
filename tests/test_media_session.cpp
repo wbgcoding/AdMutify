@@ -245,3 +245,20 @@ TEST_INTEGRATION(media_session_start_stop_is_clean) {
     s.Stop();
     if (w) DestroyWindow(w);
 }
+
+TEST(media_pause_rules_out_an_ad) {
+    MediaTrack t;
+    t.paused = true;
+    // Without a session nothing is known.
+    CHECK(!PauseRulesOutAd(t, AdState::Music));
+    t.valid = true;
+    CHECK(PauseRulesOutAd(t, AdState::Music));
+    CHECK(PauseRulesOutAd(t, AdState::Idle));
+    // A running ad is never ended by the status alone.
+    CHECK(!PauseRulesOutAd(t, AdState::Ad));
+    MediaTrack playing = t;
+    playing.paused = false;
+    CHECK(!PauseRulesOutAd(playing, AdState::Music));
+    // A change of the status alone must reach the app.
+    CHECK(!(playing == t));
+}

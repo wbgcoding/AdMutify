@@ -1,12 +1,13 @@
 // Test stand-in for the Spotify desktop app: a window of class Chrome_WidgetWin_1 whose title follows a script,
 // optionally with a quiet tone so that a real audio session exists. Built as Spotify.exe.
 //
-// Usage: Spotify.exe [script.txt] [--once] [--tone] [--smtc]
+// Usage: Spotify.exe [script.txt] [--once] [--tone] [--smtc] [--albums]
 //   Script lines: <duration_ms>|<title>   (# starts a comment). Each title stays for its duration.
 //   --once   play the script one time and keep the last title; default is to loop.
 //   --smtc   publish a Windows media session whose track is the shown title with the marks of a Spotify ad (no
 //            album, no track number, no skip); the plain idle titles "Spotify Free" and "Spotify Premium" show as
 //            a paused session without a track.
+//   --albums with --smtc: a title with " - " is published as a real song (album and next track).
 //   WM_COPYDATA: dwData 1 = set title (UTF-16 text), dwData 2 = quit.
 //   WM_APPCOMMAND APPCOMMAND_MEDIA_PLAY_PAUSE toggles pause: paused shows the title "Spotify Free" and the tone
 //   keeps its audio session but writes silence; playing again restores the scripted title and the tone.
@@ -44,6 +45,7 @@ constexpr ULONG_PTR kCmdQuit = 2;
 std::vector<Step> g_steps;
 size_t g_index = 0;
 bool g_once = false;
+bool g_albums = false;
 std::wstring g_logPath;
 std::wstring g_scriptTitle;
 std::atomic<bool> g_paused{false};
@@ -69,6 +71,14 @@ void PublishSession(const std::wstring& title) {
         updater.ClearAll();
         updater.Type(wm::MediaPlaybackType::Music);
         if (!idle) updater.MusicProperties().Title(winrt::hstring(title));
+        const bool song = g_albums && title.find(L" - ") != std::wstring::npos;
+        if (song) {
+            const size_t dash = title.find(L" - ");
+            updater.MusicProperties().Artist(winrt::hstring(title.substr(0, dash)));
+            updater.MusicProperties().Title(winrt::hstring(title.substr(dash + 3)));
+            updater.MusicProperties().AlbumTitle(L"Album");
+        }
+        g_smtc.IsNextEnabled(song);
         updater.Update();
         g_smtc.PlaybackStatus(idle ? wm::MediaPlaybackStatus::Paused : wm::MediaPlaybackStatus::Playing);
     } catch (const winrt::hresult_error&) {
@@ -283,6 +293,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         if (a == L"--once") g_once = true;
         else if (a == L"--tone") tone = true;
         else if (a == L"--smtc") smtc = true;
+        else if (a == L"--albums") g_albums = true;
         else if (script.empty()) script = a;
     }
     if (argv) LocalFree(argv);

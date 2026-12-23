@@ -17,10 +17,13 @@ struct MediaTrack {
     uint32_t trackNumber = 0;
     bool nextEnabled = false;
     bool prevEnabled = false;
+    // Playback is paused or stopped.
+    bool paused = false;
 
     bool operator==(const MediaTrack& o) const {
         return valid == o.valid && title == o.title && artist == o.artist && album == o.album &&
-               trackNumber == o.trackNumber && nextEnabled == o.nextEnabled && prevEnabled == o.prevEnabled;
+               trackNumber == o.trackNumber && nextEnabled == o.nextEnabled && prevEnabled == o.prevEnabled &&
+               paused == o.paused;
     }
 };
 
@@ -33,6 +36,9 @@ bool IsAdTrack(const MediaTrack& t);
 bool IsContentTrack(const MediaTrack& t);
 // The window title is the track title, or "artist - title".
 bool TrackMatchesTitle(const MediaTrack& t, std::wstring_view windowTitle);
+// True when a plain title is the user's pause and not an ad. A running ad is not ended by it: a status that lags
+// behind must never make an ad audible.
+bool PauseRulesOutAd(const MediaTrack& t, AdState current);
 // Second signal on top of ClassifyTitle: catches ads whose title looks like a song, and holds a running ad
 // mute until the media session has caught up with a new window title. An invalid track changes nothing.
 TitleKind MergeMediaTrack(TitleKind kind, AdState current, const MediaTrack& t, std::wstring_view windowTitle,

@@ -310,12 +310,16 @@ struct AudioControl::Impl {
     ComPtr<IMMNotificationClient> deviceNotify;
     std::vector<DeviceRef> notifiedDevices;
     std::vector<SavedSession> pending;
+    // SwitchMode: the user's values of sessions that already carry the new mode when Apply takes them over.
+    std::vector<SavedSession> held;
     CrashSlot slots[kMaxCrashSlots];
     bool crashSlotsFull = false;
     bool registerFailedLogged = false;
     bool stateWriteFailing = false;
     // state.ini could not be read at start (locked): its records are taken over before the next write replaces it.
     bool stateUnread = false;
+    // SwitchMode: the file already lists the sessions in both modes until Apply writes the final state.
+    bool keepStateFile = false;
     wchar_t statePath[MAX_PATH * 2] = {};
     // Activating a session manager per endpoint is slow, so the list is kept until a device change
     // (set from the notification thread) or a failed read marks it stale.
@@ -535,7 +539,7 @@ struct AudioControl::Impl {
 
     void AddPending(const SavedSession& rec) {
         for (auto it = pending.begin(); it != pending.end(); ++it) {
-            if (it->deviceId == rec.deviceId && it->instanceId == rec.instanceId && it->sessionId == rec.sessionId) {
+            if (it->mode == rec.mode && it->deviceId == rec.deviceId && it->instanceId == rec.instanceId && it->sessionId == rec.sessionId) {
                 pending.erase(it);
                 break;
             }
@@ -594,6 +598,17 @@ struct AudioControl::Impl {
         }
         if (changed) WriteState();
         return restored;
+    }
+
+    bool TakeHeld(Entry& e) {
+        for (auto it = held.begin(); it != held.end(); ++it) {
+            if (it->deviceId != e.deviceId || it->instanceId != e.instanceId) continue;
+            e.oldMute = it->oldMute ? TRUE : FALSE;
+            e.oldVolume = it->oldVolume;
+            held.erase(it);
+            return true;
+        }
+        return false;
     }
 
     // A session opened during a reaction (new stream, process restart) can inherit the applied mute or level.
@@ -706,7 +721,7 @@ struct AudioControl::Impl {
         }
         crashSlotsFull = false;
         if (userChanged) *userChanged = changed;
-        WriteState();
+        if (!keepStateFile) WriteState();
         Prune();
         // A session that expired while restoring may already be back (Spotify restarted in between).
         if (!keepOverrides) ResolvePending();
@@ -906,7 +921,7 @@ int AudioControl::Apply(Mode mode, int percent) {
             Entry* e = impl_->GetOrAdd(dev.id, s);
             if (e->applied || e->overridden) continue;
             if (FAILED(e->vol->GetMute(&e->oldMute)) || FAILED(e->vol->GetMasterVolume(&e->oldVolume))) continue;
-            impl_->InheritOld(*e, mode, fresh);
+            if (!impl_->TakeHeld(*e)) impl_->InheritOld(*e, mode, fresh);
             e->applied = true;
             e->appliedAt = NowUnix();
             e->appliedMode = mode;
@@ -945,8 +960,66 @@ int AudioControl::Restore(int* userChanged) { return impl_->RestoreEntries(userC
 
 int AudioControl::SwitchMode(Mode mode, int percent) {
     if (CrashInProgress()) return 0;
+    // The new mode is set before the old one is given back, so the full volume never comes through in between.
+    // The state file knows both meanwhile; Apply then takes the sessions over with the user's real values.
+    std::vector<std::pair<Entry*, SavedSession>> ahead;
+    for (auto& e : impl_->entries) {
+        if (!e->applied || e->appliedMode == mode) continue;
+        if (CompareApplied(e->vol.Get(), e->appliedMode, e->appliedVolume) != Cur::Same) continue;
+        SavedSession rec = Impl::Saved(*e);
+        BOOL mute = FALSE;
+        float volume = 1.0f;
+        if (FAILED(e->vol->GetMute(&mute)) || FAILED(e->vol->GetMasterVolume(&volume))) continue;
+        // Only the property the running mode controls carries our value; the other one is the user's.
+        if (e->appliedMode == Mode::Mute) rec.oldVolume = volume;
+        else rec.oldMute = mute != FALSE;
+        rec.mode = mode;
+        rec.appliedVolume = mode == Mode::Mute ? rec.oldVolume : LoweredVolume(rec.oldVolume, percent);
+        rec.savedAt = NowUnix();
+        ahead.emplace_back(e.get(), std::move(rec));
+    }
+    if (!ahead.empty()) {
+        const std::vector<SavedSession> before = impl_->pending;
+        for (auto& a : ahead) impl_->pending.push_back(a.second);
+        impl_->WriteState();
+        impl_->pending = before;
+        for (auto& [e, rec] : ahead) {
+            const HRESULT hr = mode == Mode::Mute ? e->vol->SetMute(TRUE, &kAdMutifyEventContext)
+                                                  : e->vol->SetMasterVolume(rec.appliedVolume, &kAdMutifyEventContext);
+            if (SUCCEEDED(hr)) impl_->held.push_back(rec);
+        }
+    }
+    impl_->keepStateFile = !impl_->held.empty();
     impl_->RestoreEntries(nullptr, true);
-    return Apply(mode, percent);
+    impl_->keepStateFile = false;
+    const int n = Apply(mode, percent);
+    if (!impl_->held.empty()) {
+        // Gone before Apply reached it (Spotify ended right now): its values wait for the session to come back.
+        for (const SavedSession& rec : impl_->held) impl_->AddPending(rec);
+        impl_->held.clear();
+        impl_->WriteState();
+    }
+    return n;
+}
+
+int AudioControl::ForgetUserChanges() {
+    if (CrashInProgress()) return 0;
+    int found = 0;
+    for (auto& e : impl_->entries) {
+        if (e->applied) {
+            const Cur cur = CompareApplied(e->vol.Get(), e->appliedMode, e->appliedVolume);
+            if (cur == Cur::Same || (cur == Cur::Unreadable && !e->ev->userChanged)) continue;
+            e->applied = false;
+            e->ev->Clear();
+            impl_->ReleaseSlot(*e);
+        } else if (!e->overridden) {
+            continue;
+        }
+        e->overridden = false;
+        ++found;
+    }
+    if (found > 0) impl_->WriteState();
+    return found;
 }
 
 int AudioControl::ChangeLevel(int percent) {

@@ -12,7 +12,7 @@
 
 // Pure parts
 // The music plays only for the music mode while the ad reaction is applied; lowering never plays it.
-bool MusicShouldPlay(Mode mode, bool adApplied);
+bool MusicShouldPlay(Mode mode, bool adApplied, bool videoPlaying);
 // Music mutes Spotify exactly like Mute; the audio layer only knows Mute and Lower.
 Mode AudioModeFor(Mode mode);
 // True for the audio formats the Windows media engine plays: mp3, m4a, aac, wma, wav, flac, mp2 and webm everywhere;

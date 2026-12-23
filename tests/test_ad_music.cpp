@@ -302,10 +302,11 @@ TEST(ad_music_settings_migrate_v1) {
 
 TEST(ad_music_mode_rules) {
     // Lower never plays music; Music plays during an applied ad only and mutes like Mute.
-    CHECK(!MusicShouldPlay(Mode::Lower, true));
-    CHECK(!MusicShouldPlay(Mode::Mute, true));
-    CHECK(MusicShouldPlay(Mode::Music, true));
-    CHECK(!MusicShouldPlay(Mode::Music, false));
+    CHECK(!MusicShouldPlay(Mode::Lower, true, false));
+    CHECK(!MusicShouldPlay(Mode::Mute, true, false));
+    CHECK(MusicShouldPlay(Mode::Music, true, false));
+    CHECK(!MusicShouldPlay(Mode::Music, false, false));
+    CHECK(!MusicShouldPlay(Mode::Music, true, true));
     CHECK(AudioModeFor(Mode::Music) == Mode::Mute);
     CHECK(AudioModeFor(Mode::Mute) == Mode::Mute);
     CHECK(AudioModeFor(Mode::Lower) == Mode::Lower);

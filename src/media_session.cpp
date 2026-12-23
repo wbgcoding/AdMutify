@@ -4,6 +4,7 @@
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.Control.h>
 
+#include <algorithm>
 #include <cwctype>
 #include <mutex>
 #include <thread>
@@ -58,6 +59,8 @@ bool TrackMatchesTitle(const MediaTrack& t, std::wstring_view windowTitle) {
 
 bool IsContentTrack(const MediaTrack& t) { return t.valid && !t.album.empty(); }
 
+bool PauseRulesOutAd(const MediaTrack& t, AdState current) { return t.valid && t.paused && current != AdState::Ad; }
+
 TitleKind MergeMediaTrack(TitleKind kind, AdState current, const MediaTrack& t, std::wstring_view windowTitle,
                           uint64_t msSinceTitleChange) {
     if (!t.valid) return kind;
@@ -86,6 +89,9 @@ TitleKind MergeMediaTrack(TitleKind kind, AdState current, const MediaTrack& t, 
 }
 
 namespace wmc = winrt::Windows::Media::Control;
+
+constexpr DWORD kRequestRetryMs = 2000;
+constexpr DWORD kRequestRetryMaxMs = 5 * 60 * 1000;
 
 struct MediaSession::Impl {
     struct Watched {
@@ -147,6 +153,9 @@ struct MediaSession::Impl {
         t.trackNumber = static_cast<uint32_t>(props.TrackNumber());
         t.nextEnabled = controls.IsNextEnabled();
         t.prevEnabled = controls.IsPreviousEnabled();
+        const auto status = info.PlaybackStatus();
+        t.paused = status == wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Paused ||
+                   status == wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Stopped;
         t.valid = true;
         return t;
     }
@@ -220,15 +229,19 @@ struct MediaSession::Impl {
         wmc::GlobalSystemMediaTransportControlsSessionManager manager{nullptr};
         winrt::event_token sessionsToken{};
         const HANDLE wakeLocal = wake;
-        try {
-            manager = wmc::GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
-            if (manager) sessionsToken = manager.SessionsChanged([wakeLocal](auto&&, auto&&) { SetEvent(wakeLocal); });
-        } catch (const winrt::hresult_error& e) {
-            LogFailure(e.code());
-            manager = nullptr;
-        } catch (const std::exception&) {
-            LogFailure(static_cast<int32_t>(E_FAIL));
-            manager = nullptr;
+        // Right after signing in the media service may not answer yet: ask again, less and less often.
+        for (DWORD wait = kRequestRetryMs;; wait = std::min(wait * 2, kRequestRetryMaxMs)) {
+            try {
+                manager = wmc::GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
+                if (manager) sessionsToken = manager.SessionsChanged([wakeLocal](auto&&, auto&&) { SetEvent(wakeLocal); });
+            } catch (const winrt::hresult_error& e) {
+                LogFailure(e.code());
+                manager = nullptr;
+            } catch (const std::exception&) {
+                LogFailure(static_cast<int32_t>(E_FAIL));
+                manager = nullptr;
+            }
+            if (manager || WaitForSingleObject(stop, wait) != WAIT_TIMEOUT) break;
         }
 
         const HANDLE handles[2] = {stop, wake};

@@ -64,6 +64,9 @@ public:
     // Mode switch inside one reaction: restores and applies the new mode. Sessions the user changed in this
     // reaction are left alone and stay skipped (by Apply too) until the next full Restore.
     int SwitchMode(Mode mode, int percent);
+    // Takes what the user changed during this reaction as the new normal: those sessions count as untouched again,
+    // so the next Apply reaches them and gives the user's values back. Returns their number.
+    int ForgetUserChanges();
     // Lower mode: moves the lowered sessions to a new level in place, so the full volume never comes
     // through in between. Sessions the user changed stay as they are. Returns sessions changed.
     int ChangeLevel(int percent);

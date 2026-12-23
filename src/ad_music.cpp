@@ -84,7 +84,9 @@ std::vector<std::wstring> ScanMusicFolder(const std::wstring& folder, size_t max
             if (name == L"." || name == L"..") continue;
             if (fd.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) continue;
             if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-                if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && dir.depth < 16)
+                // Links could lead in circles; cloud folders (OneDrive) carry a reparse point too but are real folders.
+                const bool link = (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && IsReparseTagNameSurrogate(fd.dwReserved0);
+                if (!link && dir.depth < 16)
                     pending.push_back({base + fd.cFileName, dir.depth + 1});
             } else if (IsMusicFile(name) && files.size() < maxFiles) {
                 files.push_back(base + fd.cFileName);
@@ -215,7 +217,7 @@ private:
 
 }  // namespace
 
-bool MusicShouldPlay(Mode mode, bool adApplied) { return adApplied && mode == Mode::Music; }
+bool MusicShouldPlay(Mode mode, bool adApplied, bool videoPlaying) { return adApplied && !videoPlaying && mode == Mode::Music; }
 
 Mode AudioModeFor(Mode mode) { return mode == Mode::Music ? Mode::Mute : mode; }
 

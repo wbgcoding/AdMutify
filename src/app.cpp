@@ -83,6 +83,8 @@ struct App {
     bool adGone = false;
     // The running ad break was counted; turning AdMutify off and on during it must not count it again.
     bool adCounted = false;
+    // The user undid a video reaction and an ad came on top: after the ad the rest of that video is left alone.
+    bool mediaDeclined = false;
     int probes = 0;
     bool lastAudioActive = false;
     // Records of sessions whose restore failed are retried on a slow timer until they resolve or give up.
@@ -350,6 +352,8 @@ void ReevaluateOnce() {
     // audible. Once in Ad the meter is not asked (our own mute silences it) unless we hold a pause.
     // With Premium a plain title with sound is the moment after pressing play, never an ad.
     bool audioActive = PlainTitleMayBeAd(EffectivePlan(g.settings)) && kind == TitleKind::IdleOrAd && g.audio.IsSpotifyAudioActive();
+    // Behind a video reaction the meter cannot tell a pause from an ad; the media session can.
+    if (audioActive && g.applied && PauseRulesOutAd(track, g.machine.Current())) audioActive = false;
     // A session that just became active may still be silent for the first check; give the probes a fresh budget.
     if (audioActive && !g.lastAudioActive) g.probes = 0;
     g.lastAudioActive = audioActive;
@@ -373,6 +377,7 @@ void ReevaluateOnce() {
     HandlePause(after, now);
     // The play/pause send pumps messages: Windows may have ended the session meanwhile (Shutdown ran nested).
     if (g.closing) return;
+    if (!g.media.Active()) g.mediaDeclined = false;
     // An ad wins over video playback.
     Reason want = Reason::None;
     Mode wantMode = AudioModeFor(g.settings.mode);
@@ -380,12 +385,17 @@ void ReevaluateOnce() {
     if (g.settings.enabled) {
         if (after == AdState::Ad) {
             want = Reason::Ad;
-        } else if ((g.settings.media == MediaMode::Lower || g.settings.media == MediaMode::Mute) && g.media.Active()) {
+        } else if ((g.settings.media == MediaMode::Lower || g.settings.media == MediaMode::Mute) && g.media.Active() &&
+                   !g.mediaDeclined) {
             want = Reason::Media;
             wantMode = g.settings.media == MediaMode::Mute ? Mode::Mute : Mode::Lower;
             wantPercent = g.settings.mediaPercent;
         }
     }
+    // Turning Spotify back up during a video says nothing about the ad that follows: the ad is muted all the same,
+    // and what the user set comes back after it.
+    const bool adOverUserChange = g.applied && g.appliedReason == Reason::Media && want == Reason::Ad && g.audio.ForgetUserChanges() > 0;
+    if (adOverUserChange) g.mediaDeclined = true;
     if (want == Reason::None) {
         if (g.applied) DoRestore();
     } else if (!g.applied) {
@@ -409,6 +419,7 @@ void ReevaluateOnce() {
         int n = g.audio.Apply(wantMode, wantPercent);
         if (n > 0) Log("apply_retry sessions=%d", n);
     }
+    if (adOverUserChange) Log("apply_over_user sessions=%d", g.audio.Apply(wantMode, wantPercent));
     if (g.applied && g.appliedReason != want && want != Reason::None) {
         Log("reason %s -> %s", ReasonName(g.appliedReason), ReasonName(want));
         g.appliedReason = want;
@@ -440,8 +451,9 @@ void ReevaluateOnce() {
         g.probes = 0;
     }
 
-    // Own music plays while an ad is muted in the music mode; video reactions stay quiet.
-    g.music.SetActive(MusicShouldPlay(g.settings.mode, g.applied && g.appliedReason == Reason::Ad));
+    // Own music plays while an ad is muted in the music mode; video reactions stay quiet, and so does an ad while a
+    // video is playing.
+    g.music.SetActive(MusicShouldPlay(g.settings.mode, g.applied && g.appliedReason == Reason::Ad, g.media.Active()));
 
     // At most once a minute: a long trace run must not rotate the interesting lines out of the log.
     if (TraceEnabled() && now - g.lastCallbacksLog >= kTraceCallbacksMs) {
@@ -721,6 +733,12 @@ void ApplyCommit(const Settings& requested, bool replaceAll) {
     unsigned long err = 0;
     bool reported = false;
     bool merged = false;
+    // The plan is detected, never chosen: a window holding an older copy or a reset must not change it. Taken over
+    // before any box: a box runs the message loop, and a tray change made there builds on the current settings.
+    auto takeOver = [&] {
+        s.plan = g.settings.plan != SpotifyPlan::Unknown ? g.settings.plan : filePlan;
+        g.settings = s;
+    };
     if (!g.inMemory && SettingsReadFailed()) {
         // The file was unreadable at start: try again now. When it reads, its values are the base and every
         // field the user changed since the start (this change and earlier ones kept in memory) is applied on
@@ -732,6 +750,7 @@ void ApplyCommit(const Settings& requested, bool replaceAll) {
             filePlan = fromFile.plan;
             g.lockedChanges = 0;
             merged = true;
+            takeOver();
             if (SettingsNewerVersion()) {
                 // The file turned out to be from a newer version: it is left alone, so tell the user once.
                 Log("settings_read_newer");
@@ -740,14 +759,15 @@ void ApplyCommit(const Settings& requested, bool replaceAll) {
                 Log("settings_read_recovered");
             }
         } else {
+            takeOver();
             ShowSaveError(owner, err, SettingsPath());
             reported = true;
         }
     }
-    // The plan is detected, never chosen: a window holding an older copy or a reset must not change it. It is
-    // read only now, since a box above runs the message loop and a state check may have seen a new plan meanwhile.
-    s.plan = g.settings.plan != SpotifyPlan::Unknown ? g.settings.plan : filePlan;
-    g.settings = s;
+    // Again after a box: a state check may have seen a new plan meanwhile.
+    takeOver();
+    // A newly chosen video reaction counts at once.
+    if (s.media != old.media) g.mediaDeclined = false;
     SetLanguage(s.language);
     // A file that was unreadable at the start can turn out to ask for the trace; it starts without a restart.
     if (s.trace && !TraceEnabled()) {

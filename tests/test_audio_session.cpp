@@ -93,6 +93,40 @@ struct SilentStream {
     }
 };
 
+// Counts the moments in which the session is unmuted at more than half volume.
+class LoudWatcher final : public IAudioSessionEvents {
+public:
+    std::atomic<int> loud{0};
+    std::atomic<int> events{0};
+
+    STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        *ppv = riid == __uuidof(IUnknown) || riid == __uuidof(IAudioSessionEvents) ? static_cast<IAudioSessionEvents*>(this) : nullptr;
+        if (*ppv) AddRef();
+        return *ppv ? S_OK : E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return ++ref_; }
+    STDMETHODIMP_(ULONG) Release() override {
+        const ULONG r = --ref_;
+        if (r == 0) delete this;
+        return r;
+    }
+    STDMETHODIMP OnDisplayNameChanged(LPCWSTR, LPCGUID) override { return S_OK; }
+    STDMETHODIMP OnIconPathChanged(LPCWSTR, LPCGUID) override { return S_OK; }
+    STDMETHODIMP OnSimpleVolumeChanged(float volume, BOOL mute, LPCGUID) override {
+        if (!mute && volume > 0.5f) ++loud;
+        ++events;
+        return S_OK;
+    }
+    STDMETHODIMP OnChannelVolumeChanged(DWORD, float[], DWORD, LPCGUID) override { return S_OK; }
+    STDMETHODIMP OnGroupingParamChanged(LPCGUID, LPCGUID) override { return S_OK; }
+    STDMETHODIMP OnStateChanged(AudioSessionState) override { return S_OK; }
+    STDMETHODIMP OnSessionDisconnected(AudioSessionDisconnectReason) override { return S_OK; }
+
+private:
+    std::atomic<ULONG> ref_{1};
+};
+
 bool WaitFor(const std::atomic<int>& value, int atLeast) {
     for (int i = 0; i < 200; ++i) {
         if (value >= atLeast) return true;
@@ -177,6 +211,102 @@ TEST(audio_restore_after_foreign_unmute_and_remute) {
         }
         if (sink) DestroyWindow(sink);
         // The stream goes before AdMutify's teardown releases COM on this thread.
+    }
+    SetTargetProcessName(L"Spotify.exe");
+}
+
+TEST(audio_switch_mode_never_lets_the_full_volume_through) {
+    if (GetEnvironmentVariableW(L"CI", nullptr, 0) != 0) {
+        std::printf("note: CI run, real session switch check skipped\n");
+        return;
+    }
+    SetTargetProcessName(OwnExeName());
+    {
+        AudioControl ac;
+        CHECK(ac.Init(nullptr));
+        SilentStream s;
+        CHECK(s.ok);
+        if (s.ok) {
+            s.vol->SetMute(FALSE, nullptr);
+            s.vol->SetMasterVolume(0.8f, nullptr);
+            CHECK(ac.Apply(Mode::Lower, 20) >= 1);
+            Sleep(200);
+            LoudWatcher* watch = new LoudWatcher;
+            s.ctrl->RegisterAudioSessionNotification(watch);
+
+            CHECK(ac.SwitchMode(Mode::Mute, 20) >= 1);
+            CHECK(s.Muted());
+            CHECK(WaitFor(watch->events, 2));
+            float v = 0.0f;
+            s.vol->GetMasterVolume(&v);
+            CHECK(v > 0.79f && v < 0.81f);
+
+            const int before = watch->events;
+            CHECK(ac.SwitchMode(Mode::Lower, 20) >= 1);
+            CHECK(!s.Muted());
+            CHECK(WaitFor(watch->events, before + 2));
+            Sleep(100);
+            s.vol->GetMasterVolume(&v);
+            CHECK(v > 0.15f && v < 0.17f);
+            CHECK(watch->loud == 0);
+
+            s.ctrl->UnregisterAudioSessionNotification(watch);
+            watch->Release();
+            // The user's own values come back, not the ones of the mode before.
+            CHECK(ac.Restore() >= 1);
+            CHECK(!s.Muted());
+            s.vol->GetMasterVolume(&v);
+            CHECK(v > 0.79f && v < 0.81f);
+            CHECK(GetFileAttributesW(StatePath().c_str()) == INVALID_FILE_ATTRIBUTES);
+            s.vol->SetMasterVolume(1.0f, nullptr);
+        }
+        ac.Shutdown();
+    }
+    SetTargetProcessName(L"Spotify.exe");
+}
+
+TEST(audio_forget_user_changes_lets_the_next_reaction_apply) {
+    if (GetEnvironmentVariableW(L"CI", nullptr, 0) != 0) {
+        std::printf("note: CI run, real session override check skipped\n");
+        return;
+    }
+    SetTargetProcessName(OwnExeName());
+    {
+        AudioControl ac;
+        CHECK(ac.Init(nullptr));
+        SilentStream s;
+        CHECK(s.ok);
+        if (s.ok) {
+            s.vol->SetMute(FALSE, nullptr);
+            s.vol->SetMasterVolume(1.0f, nullptr);
+            CHECK(ac.Apply(Mode::Mute, 20) >= 1);
+            CHECK(ac.ForgetUserChanges() == 0);
+            CHECK(s.Muted());
+            // Undone by hand: left alone until the change is taken as the new normal.
+            s.vol->SetMute(FALSE, nullptr);
+            ac.Apply(Mode::Mute, 20);
+            CHECK(!s.Muted());
+            CHECK(ac.ForgetUserChanges() == 1);
+            CHECK(ac.Apply(Mode::Mute, 20) == 1);
+            CHECK(s.Muted());
+
+            // The same after a change of mode, which keeps the hand-made change marked.
+            s.vol->SetMute(FALSE, nullptr);
+            s.vol->SetMasterVolume(0.6f, nullptr);
+            ac.SwitchMode(Mode::Lower, 20);
+            float v = 0.0f;
+            s.vol->GetMasterVolume(&v);
+            CHECK(v > 0.59f && v < 0.61f);
+            CHECK(ac.ForgetUserChanges() == 1);
+            CHECK(ac.Apply(Mode::Lower, 50) >= 1);
+            s.vol->GetMasterVolume(&v);
+            CHECK(v > 0.29f && v < 0.31f);
+            ac.Restore();
+            s.vol->GetMasterVolume(&v);
+            CHECK(v > 0.59f && v < 0.61f);
+            s.vol->SetMasterVolume(1.0f, nullptr);
+        }
+        ac.Shutdown();
     }
     SetTargetProcessName(L"Spotify.exe");
 }

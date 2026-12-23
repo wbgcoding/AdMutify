@@ -7,12 +7,17 @@ All notable changes to this project are documented here. The format follows Keep
 ### Changed
 - "Without tray icon" now sits below "Start with Windows" and can only be chosen while that is on, because it only applies there.
 - The same thing has the same name everywhere: window, tray menu, messages, `settings.ini` comments and installer were unified in all ten languages.
+- Your own music stays quiet during an ad while a video is playing in another app.
 
 ### Fixed
 - The settings window shows a start with Windows that was switched on or off in Task Manager as soon as you return to it.
 - The tray icon also appears when Windows is still too busy to accept it right after sign-in.
 - Spotify is unmuted more reliably when it restarted during an ad, or when AdMutify could not read its saved volumes at start.
 - Changing a setting no longer lets the mouse through to the window behind for a moment, where a click could land or a scroll bar popped up.
+- An ad is muted even if you turned Spotify back up during a video just before it; your volume comes back after the ad.
+- Pausing Spotify while a video plays no longer counts as an ad.
+- Switching between muting and lowering no longer lets the full volume through for a moment.
+- Music folders inside OneDrive are searched including their subfolders.
 - Two quick clicks on the on/off switch count as two, and the keyboard keeps working where you left off after Alt+Tab.
 - Cancelling the uninstall starts AdMutify again if it was running, and a portable installation no longer goes into the folder of an installed copy.
 
