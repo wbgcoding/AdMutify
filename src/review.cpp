@@ -567,6 +567,47 @@ int RunWindowStateTest() {
     return failures ? 1 : 0;
 }
 
+// Saves the window after switching the ad choice around (repaint_<mode>.png) and freshly opened with the same choice
+// (fresh_<mode>.png): both must show the same, or the rearranging left something unpainted.
+int RunRepaintTest(const std::wstring& outDir) {
+    SetThemeOverride(1);
+    struct Case {
+        int id;
+        Mode mode;
+        const wchar_t* name;
+    };
+    const Case cases[] = {{IDC_MODE_MUSIC, Mode::Music, L"music"}, {IDC_MODE_LOWER, Mode::Lower, L"lower"}, {IDC_MODE_MUTE, Mode::Mute, L"mute"}};
+    Settings s;
+    s.language = Language::English;
+    AppUseInMemorySettings(s);
+    SetLanguage(s.language);
+    OpenSettingsWindow();
+    PumpFor(600);
+    HWND hwnd = SettingsWindowHandle();
+    if (!hwnd) return 2;
+    int failures = 0;
+    for (const Case& c : cases) {
+        SendMessageW(GetDlgItem(hwnd, c.id), BM_CLICK, 0, 0);
+        PumpFor(500);
+        if (!CaptureWindow(hwnd, outDir + L"\\repaint_" + c.name + L".png")) ++failures;
+    }
+    DestroyWindow(hwnd);
+    PumpFor(100);
+    for (const Case& c : cases) {
+        s.mode = c.mode;
+        AppUseInMemorySettings(s);
+        OpenSettingsWindow();
+        PumpFor(600);
+        hwnd = SettingsWindowHandle();
+        if (!hwnd) return 2;
+        if (!CaptureWindow(hwnd, outDir + L"\\fresh_" + c.name + L".png")) ++failures;
+        DestroyWindow(hwnd);
+        PumpFor(100);
+    }
+    Print(failures ? "repaint test failed\n" : "repaint test saved, compare the pairs\n");
+    return failures ? 1 : 0;
+}
+
 std::atomic<int> g_behindMouse{0};
 
 LRESULT CALLBACK BehindProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -756,6 +797,7 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
     bool startupRowTest = false;
     bool windowStateTest = false;
     bool mouseThroughTest = false;
+    bool repaintTest = false;
     for (int i = 1; i < argc; ++i) {
         std::wstring_view a = argv[i];
         if (a == L"--review" && i + 1 < argc && std::wstring_view(argv[i + 1]) == L"ids") {
@@ -791,6 +833,8 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
             windowStateTest = true;
         } else if (a == L"--mouse-through-test") {
             mouseThroughTest = true;
+        } else if (a == L"--repaint-test") {
+            repaintTest = true;
         } else if (a == L"--crash-test") {
             crash = true;
         } else if (a == L"--crash-test-nothread") {
@@ -821,6 +865,13 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
         SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
         EnsureDirectory(out);
         exitCode = RunDpiTest(out);
+        return true;
+    }
+    if (repaintTest) {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
+        EnsureDirectory(out);
+        exitCode = RunRepaintTest(out);
         return true;
     }
 

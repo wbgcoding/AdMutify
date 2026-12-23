@@ -437,7 +437,7 @@ void UpdateCounterText(bool roll = false) {
     HWND ctl = Ctl(IDC_ADS_COUNT);
     const std::wstring text = FormatCount(StatsAdsMuted());
     if (text == w.countText && w.countRollStart == 0) return;
-    if (roll && !w.countText.empty() && text != w.countText && IsWindowVisible(w.hwnd) && AnimationsOn()) {
+    if (roll && !w.countText.empty() && text != w.countText && IsWindowVisible(w.hwnd) && !IsIconic(w.hwnd) && AnimationsOn()) {
         w.countFrom = w.countText;
         w.countRollStart = GetTickCount64();
         SetTimer(ctl, kRollTimer, kRollFrameMs, nullptr);
@@ -533,6 +533,12 @@ LRESULT CALLBACK CounterProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UIN
         }
         case WM_TIMER:
             if (wParam == kRollTimer) {
+                // Minimized, the window gets no paint that would end the roll.
+                if (IsIconic(w.hwnd)) {
+                    w.countRollStart = 0;
+                    w.countFrom.clear();
+                    KillTimer(h, kRollTimer);
+                }
                 InvalidateRect(h, nullptr, FALSE);
                 return 0;
             }
@@ -682,6 +688,8 @@ void ShowRow(int id, bool show) {
 
 // Returns the window size it laid out (while measuring: the size it would take, nothing changes).
 SIZE Layout(Placement placement, int density = 0) {
+    // Closed meanwhile: without a window the redraw below would hit the whole screen.
+    if (!w.hwnd) return {};
     // Minimized, the window rectangle is only its parking spot.
     if (!g_measuring && IsIconic(w.hwnd)) {
         w.layoutStale = true;
@@ -1106,6 +1114,7 @@ void OnReset() {
     // Exit from the tray menu while the message was open.
     if (!w.hwnd) return;
     CommitSettings(Settings{}, true);
+    if (!w.hwnd) return;
     ApplyTexts();
     LoadFromSettings();
     Layout(Placement::KeepFit);
@@ -1223,6 +1232,7 @@ void OnCommand(int id, int code) {
             if (code == BN_CLICKED) {
                 s.enabled = !s.enabled;
                 CommitSettings(s);
+                if (!w.hwnd) return;
                 UpdateStatusText();
             }
             break;
@@ -1238,6 +1248,7 @@ void OnCommand(int id, int code) {
                 s.mode = id == IDC_MODE_LOWER ? Mode::Lower : Mode::Mute;
                 UpdateSliderEnabled(s);
                 CommitSettings(s);
+                if (!w.hwnd) return;
                 Layout(Placement::KeepFit);
             }
             break;
@@ -1248,6 +1259,7 @@ void OnCommand(int id, int code) {
                 s.mode = Mode::Music;
                 UpdateSliderEnabled(s);
                 CommitSettings(s);
+                if (!w.hwnd) return;
                 UpdateMusicPath();
                 Layout(Placement::KeepFit);
             }
@@ -1257,6 +1269,7 @@ void OnCommand(int id, int code) {
                 int sel = static_cast<int>(SendMessageW(Ctl(id), CB_GETCURSEL, 0, 0));
                 s.language = LanguageAt(sel);
                 CommitSettings(s);
+                if (!w.hwnd) return;
                 ApplyTexts();
                 Layout(Placement::KeepFit);
             }
@@ -1267,6 +1280,7 @@ void OnCommand(int id, int code) {
                 s.media = sel > 0 && sel < static_cast<int>(ComboFor(id)->count) ? static_cast<MediaMode>(sel) : MediaMode::Off;
                 UpdateSliderEnabled(s);
                 CommitSettings(s);
+                if (!w.hwnd) return;
                 Layout(Placement::KeepFit);
             }
             break;
@@ -1286,6 +1300,7 @@ void OnCommand(int id, int code) {
                 now.adMusic = want;
                 now.adMusicPath = path;
                 CommitSettings(now);
+                if (!w.hwnd) return;
                 UpdateMusicPath();
             }
             break;
@@ -1303,6 +1318,7 @@ void OnCommand(int id, int code) {
                 Settings now = CurrentSettings();
                 now.adMusicPath = path;
                 CommitSettings(now);
+                if (!w.hwnd) return;
                 UpdateMusicPath();
             }
             break;
@@ -1397,7 +1413,9 @@ void ShowComboMenu(HWND combo) {
     w.menuOpenId = 0;
     if (!w.hwnd) return;
     POINT cursor;
-    if (cmd == 0 && GetCursorPos(&cursor) && PtInRect(&rc, cursor)) {
+    // Closed with Esc there is no click to swallow.
+    const bool byKey = GetKeyState(VK_ESCAPE) < 0;
+    if (cmd == 0 && !byKey && GetCursorPos(&cursor) && PtInRect(&rc, cursor)) {
         MSG pending;
         while (PeekMessageW(&pending, combo, WM_LBUTTONDOWN, WM_LBUTTONDBLCLK, PM_REMOVE)) {
         }
@@ -2020,15 +2038,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             const RECT* r = reinterpret_cast<const RECT*>(lParam);
             // One visible step: no frame shows the new size with the old fonts. The suggested size already is the
             // final one (WM_GETDPISCALEDSIZE), so Layout keeps it.
-            SendMessageW(hwnd, WM_SETREDRAW, FALSE, 0);
             // A tooltip that is showing keeps the size of the old scaling; it reopens on the next hover.
             if (w.tip) SendMessageW(w.tip, TTM_POP, 0, 0);
-            SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS);
             ApplyWindowIcons();
             MakeFonts();
             Layout(Placement::Keep);
-            SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
-            RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+            RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
             return 0;
         }
         case WM_SETTINGCHANGE:
@@ -2145,7 +2162,8 @@ void SettingsWindowUpdateStatus() {
 void OpenSettingsWindow() {
     if (w.hwnd) {
         if (IsIconic(w.hwnd)) ShowWindow(w.hwnd, SW_RESTORE);
-        SetForegroundWindow(w.hwnd);
+        // An open message or picker keeps the focus: the window behind it takes no input.
+        SetForegroundWindow(GetLastActivePopup(w.hwnd));
         return;
     }
     if (!w.classRegistered) {
@@ -2180,6 +2198,10 @@ void OpenSettingsWindow() {
 
 bool SettingsWindowPreTranslate(MSG* msg) {
     if (!w.hwnd) return false;
+    // A key still held from the choice in an open list must not go on to close the window.
+    if (msg->message == WM_KEYDOWN && (msg->wParam == VK_RETURN || msg->wParam == VK_ESCAPE) && (HIWORD(msg->lParam) & KF_REPEAT) &&
+        (msg->hwnd == w.hwnd || IsChild(w.hwnd, msg->hwnd)))
+        return true;
     // Esc ends the confirm state first and leaves the window open.
     if (w.resetArmed && msg->message == WM_KEYDOWN && msg->wParam == VK_ESCAPE && (msg->hwnd == w.hwnd || IsChild(w.hwnd, msg->hwnd))) {
         DisarmReset();
