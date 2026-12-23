@@ -65,10 +65,10 @@ polish.AutostartTask=Uruchamiaj z systemem Windows
 turkish.AutostartTask=Windows ile başlat
 japanese.AutostartTask=Windows と同時に起動
 chinesesimplified.AutostartTask=随 Windows 启动
-english.DowngradeBlocked=A newer version of AdMutify (%1) is already installed. This setup would install version %2, so it was stopped.
+english.DowngradeBlocked=A newer version of AdMutify (%1) is already installed. This installer would install version %2, so it was stopped.
 german.DowngradeBlocked=Eine neuere Version von AdMutify (%1) ist bereits installiert. Dieses Setup würde Version %2 installieren und wurde deshalb beendet.
-spanish.DowngradeBlocked=Ya hay instalada una versión más reciente de AdMutify (%1). Esta instalación instalaría la versión %2, por lo que se detuvo.
-brazilianportuguese.DowngradeBlocked=Uma versão mais recente do AdMutify (%1) já está instalada. Esta instalação instalaria a versão %2, por isso foi interrompida.
+spanish.DowngradeBlocked=Ya hay instalada una versión más reciente de AdMutify (%1). Este instalador instalaría la versión %2, por lo que se detuvo.
+brazilianportuguese.DowngradeBlocked=Uma versão mais recente do AdMutify (%1) já está instalada. Este instalador instalaria a versão %2, por isso foi interrompido.
 italian.DowngradeBlocked=È già installata una versione più recente di AdMutify (%1). Questa installazione installerebbe la versione %2, quindi è stata interrotta.
 dutch.DowngradeBlocked=Er is al een nieuwere versie van AdMutify (%1) geïnstalleerd. Met deze installatie zou versie %2 worden geïnstalleerd, daarom is deze gestopt.
 polish.DowngradeBlocked=Nowsza wersja AdMutify (%1) jest już zainstalowana. Ten instalator zainstalowałby wersję %2, dlatego został zatrzymany.
@@ -183,6 +183,7 @@ var
   PortableHint: TNewStaticText;
   DeleteUserData: Boolean;
   WasRunning: Boolean;
+  UninstallStarted: Boolean;
 
 function SetForegroundWindow(hWnd: HWND): Boolean; external 'SetForegroundWindow@user32.dll stdcall';
 function AllowSetForegroundWindow(dwProcessId: DWORD): Boolean; external 'AllowSetForegroundWindow@user32.dll stdcall';
@@ -398,7 +399,7 @@ end;
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := False;
-  if IsPortableMode and ((PageID = wpSelectProgramGroup) or (PageID = wpSelectTasks)) then
+  if IsPortableMode and ((PageID = wpSelectProgramGroup) or (PageID = wpSelectTasks) or (PageID = wpReady)) then
     Result := True;
 end;
 
@@ -417,11 +418,12 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  // A silent portable setup has no folder page: it needs a writable /DIR of its own, never an installed folder.
-  if WizardSilent and IsPortableMode then
+  // A portable copy never goes into an installed folder. A silent setup has no folder page: it also needs a
+  // writable /DIR of its own.
+  if IsPortableMode then
   begin
-    if (ExpandConstant('{param:DIR|}') = '') or not PortableFolderUsable(ExpandConstant('{app}')) or
-       FileExists(AddBackslash(ExpandConstant('{app}')) + 'unins000.exe') then
+    if FileExists(AddBackslash(ExpandConstant('{app}')) + 'unins000.exe') or
+       (WizardSilent and ((ExpandConstant('{param:DIR|}') = '') or not PortableFolderUsable(ExpandConstant('{app}')))) then
     begin
       Result := CustomMessage('PortableFolderNotWritable');
       Exit;
@@ -475,6 +477,7 @@ begin
     Result := False;
     Exit;
   end;
+  WasRunning := CheckForMutexes(AppMutexName);
   Result := CloseRunningApp;
   if not Result then
   begin
@@ -496,6 +499,7 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
+    UninstallStarted := True;
     // Only remove the autostart entry when it points at the exe being uninstalled, so a portable copy's
     // entry of the same name survives.
     // A portable installation made by this setup uses its own value name.
@@ -515,4 +519,14 @@ begin
     DelTree(ExpandConstant('{userappdata}\AdMutify'), True, True, True);
     DelTree(ExpandConstant('{localappdata}\AdMutify'), True, True, True);
   end;
+end;
+
+// The app was closed before the "are you sure" question: No brings it back. An elevated uninstall leaves it closed,
+// it would start with administrator rights.
+procedure DeinitializeUninstall;
+var
+  Code: Integer;
+begin
+  if WasRunning and not UninstallStarted and not IsAdminInstallMode and not CheckForMutexes(AppMutexName) then
+    Exec(ExpandConstant('{app}\AdMutify.exe'), '', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;

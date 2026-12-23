@@ -142,8 +142,11 @@ if not exist "%ISCC%" for %%k in ("HKLM\SOFTWARE\Microsoft\Windows\CurrentVersio
 if not exist "%ISCC%" for /f "delims=" %%p in ('where ISCC.exe 2^>nul') do set "ISCC=%%p"
 if not exist "installer\AdMutify.iss" (
     echo Warning: installer skipped, installer\AdMutify.iss is missing.
+    set "BS="
 ) else if not exist "%ISCC%" (
     echo Warning: installer skipped, Inno Setup 6 not found.
+    rem not saved as fresh: the next run builds the installer once Inno Setup is there
+    set "BS="
 ) else (
     "%ISCC%" /Qp "/DAppVersion=%VER%" "/DCopyrightYear=%YEAR%" "installer\AdMutify.iss"
     if errorlevel 1 ( set "EXITRC=1" & goto :end )
