@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here. The format follows Keep a Changelog; versions follow semantic versioning.
 
+## [1.4.0] - unreleased
+
+### Changed
+- "Without tray icon" now sits below "Start with Windows" and can only be chosen while that is on, because it only applies there.
+- The same thing has the same name everywhere: window, tray menu, messages, `settings.ini` comments and installer were unified in all ten languages.
+
+### Fixed
+- The settings window shows a start with Windows that was switched on or off in Task Manager as soon as you return to it.
+- The tray icon also appears when Windows is still too busy to accept it right after sign-in.
+- Spotify is unmuted more reliably when it restarted during an ad, or when AdMutify could not read its saved volumes at start.
+- Two quick clicks on the on/off switch count as two, and the keyboard keeps working where you left off after Alt+Tab.
+- Cancelling the uninstall starts AdMutify again if it was running, and a portable installation no longer goes into the folder of an installed copy.
+
 ## [1.3.0] - 2026-12-06
 
 ### Added
