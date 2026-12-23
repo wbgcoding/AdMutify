@@ -3,10 +3,12 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 
+#include <atomic>
 #include <cwchar>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include "app.h"
@@ -565,6 +567,71 @@ int RunWindowStateTest() {
     return failures ? 1 : 0;
 }
 
+std::atomic<int> g_behindMouse{0};
+
+LRESULT CALLBACK BehindProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_MOUSEMOVE || msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) ++g_behindMouse;
+    if (msg == WM_DESTROY) PostQuitMessage(0);
+    return DefWindowProcW(h, msg, wParam, lParam);
+}
+
+// Real clicks on the ad choices, with a window of another thread right behind: that window must not get any mouse
+// message while the settings window rearranges itself.
+int RunMouseThroughTest() {
+    SetThemeOverride(1);
+    Settings s;
+    s.language = Language::English;
+    AppUseInMemorySettings(s);
+    SetLanguage(s.language);
+    std::atomic<HWND> behind{nullptr};
+    std::thread other([&] {
+        WNDCLASSW wc{};
+        wc.lpfnWndProc = &BehindProc;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.lpszClassName = L"AdMutify.ReviewBehind";
+        RegisterClassW(&wc);
+        behind = CreateWindowExW(WS_EX_TOOLWINDOW, wc.lpszClassName, L"", WS_POPUP | WS_VISIBLE, 0, 0, GetSystemMetrics(SM_CXSCREEN),
+                                 GetSystemMetrics(SM_CYSCREEN), nullptr, nullptr, wc.hInstance, nullptr);
+        MSG msg;
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0) DispatchMessageW(&msg);
+    });
+    PumpFor(300);
+    OpenSettingsWindow();
+    PumpFor(600);
+    HWND hwnd = SettingsWindowHandle();
+    int failures = 0;
+    if (hwnd) {
+        int switched = 0;
+        for (int i = 0; i < 24; ++i) {
+            const int id = i % 3 == 0 ? IDC_MODE_LOWER : i % 3 == 1 ? IDC_MODE_MUSIC : IDC_MODE_MUTE;
+            const Mode want = i % 3 == 0 ? Mode::Lower : i % 3 == 1 ? Mode::Music : Mode::Mute;
+            RECT rc{};
+            GetWindowRect(GetDlgItem(hwnd, id), &rc);
+            SetCursorPos(rc.left + 12, (rc.top + rc.bottom) / 2);
+            PumpFor(60);
+            INPUT in[2]{};
+            in[0].type = in[1].type = INPUT_MOUSE;
+            in[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+            in[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+            if (i == 0) g_behindMouse = 0;
+            SendInput(2, in, sizeof(INPUT));
+            PumpFor(120);
+            if (CurrentSettings().mode == want) ++switched;
+        }
+        const int leaked = g_behindMouse;
+        Print("mode clicks " + std::to_string(switched) + " of 24, mouse messages behind " + std::to_string(leaked) + "\n");
+        // Without clicks that arrive (locked desktop) nothing was measured.
+        if (switched != 24 || leaked != 0) ++failures;
+        DestroyWindow(hwnd);
+    } else {
+        ++failures;
+    }
+    if (behind) PostMessageW(behind, WM_CLOSE, 0, 0);
+    other.join();
+    Print(failures ? "mouse through test failed\n" : "mouse through test ok\n");
+    return failures ? 1 : 0;
+}
+
 // True when the button's text fits inside it with half a line height of air on each side (hidden buttons pass).
 bool ButtonTextFits(HWND button) {
     if (!IsWindowVisible(button)) return true;
@@ -688,6 +755,7 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
     bool premiumShowTest = false;
     bool startupRowTest = false;
     bool windowStateTest = false;
+    bool mouseThroughTest = false;
     for (int i = 1; i < argc; ++i) {
         std::wstring_view a = argv[i];
         if (a == L"--review" && i + 1 < argc && std::wstring_view(argv[i + 1]) == L"ids") {
@@ -721,6 +789,8 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
             startupRowTest = true;
         } else if (a == L"--window-state-test") {
             windowStateTest = true;
+        } else if (a == L"--mouse-through-test") {
+            mouseThroughTest = true;
         } else if (a == L"--crash-test") {
             crash = true;
         } else if (a == L"--crash-test-nothread") {
@@ -778,6 +848,12 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
         exitCode = RunWindowStateTest();
+        return true;
+    }
+    if (mouseThroughTest) {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
+        exitCode = RunMouseThroughTest();
         return true;
     }
 

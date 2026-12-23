@@ -187,7 +187,8 @@ int g_measureComboFrame = 0;
 
 void Place(int id, int x, int y, int cx, int cy) {
     if (g_measuring) return;
-    SetWindowPos(Ctl(id), nullptr, x, y, cx, cy, SWP_NOZORDER | SWP_NOACTIVATE);
+    // Layout redraws everything once at its end; nothing shows in between.
+    SetWindowPos(Ctl(id), nullptr, x, y, cx, cy, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS);
 }
 
 void SetText(int id, const wchar_t* text) { SetWindowTextW(Ctl(id), text); }
@@ -674,7 +675,9 @@ constexpr int kMaxDensity = 3;
 constexpr int kCompactDensity = 2;
 // Shows or hides a row control (not while measuring).
 void ShowRow(int id, bool show) {
-    if (!g_measuring) ShowWindow(Ctl(id), show ? SW_SHOWNOACTIVATE : SW_HIDE);
+    if (g_measuring) return;
+    SetWindowPos(Ctl(id), nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
 }
 
 // Returns the window size it laid out (while measuring: the size it would take, nothing changes).
@@ -685,9 +688,8 @@ SIZE Layout(Placement placement, int density = 0) {
         return {};
     }
     const bool center = placement == Placement::Center;
-    // WM_SETREDRAW TRUE on a hidden window makes it visible (while still being created, before the theme is set).
-    const bool pauseRedraw = !g_measuring && IsWindowVisible(w.hwnd) != FALSE;
-    if (pauseRedraw) SendMessageW(w.hwnd, WM_SETREDRAW, FALSE, 0);
+    // No WM_SETREDRAW on the window here: without redraw Windows takes it for hidden, and the mouse reaches the window
+    // behind it for a moment.
     if (!g_measuring && g_tallCombos != (density < kCompactDensity)) {
         g_tallCombos = density < kCompactDensity;
         SetComboHeights();
@@ -978,7 +980,6 @@ SIZE Layout(Placement placement, int density = 0) {
                     &mi);
     const int workH = static_cast<int>(mi.rcWork.bottom - mi.rcWork.top);
     if (density < kMaxDensity && winH > workH) {
-        if (pauseRedraw) SendMessageW(w.hwnd, WM_SETREDRAW, TRUE, 0);
         return Layout(placement, density + 1);
     }
     if (g_measuring) return SIZE{winW, winH};
@@ -1003,8 +1004,7 @@ SIZE Layout(Placement placement, int density = 0) {
         if (MonitorFromRect(&moved, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(w.hwnd, MONITOR_DEFAULTTONEAREST)) yy = up;
     }
     SetWindowPos(w.hwnd, nullptr, x, yy, winW, winH, SWP_NOZORDER | SWP_NOACTIVATE);
-    if (pauseRedraw) SendMessageW(w.hwnd, WM_SETREDRAW, TRUE, 0);
-    RedrawWindow(w.hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    RedrawWindow(w.hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
     return SIZE{winW, winH};
 }
 
@@ -2026,9 +2026,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
             ApplyWindowIcons();
             MakeFonts();
-            // Redraw must be on again before Layout: it pauses and resumes it only for a visible window.
-            SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
             Layout(Placement::Keep);
+            SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
             RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
             return 0;
         }
