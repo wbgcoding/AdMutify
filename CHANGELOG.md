@@ -2,12 +2,12 @@
 
 All notable changes to this project are documented here. The format follows Keep a Changelog; versions follow semantic versioning.
 
-## [1.4.0] - unreleased
+## [1.4.0] - 2026-12-23
 
 ### Changed
 - "Without tray icon" now sits below "Start with Windows" and can only be chosen while that is on, because it only applies there.
 - The same thing has the same name everywhere: window, tray menu, messages, `settings.ini` comments and installer were unified in all ten languages.
-- Your own music stays quiet during an ad while a video is playing in another app.
+- Your own music stays quiet during an ad while a video is playing in another app, as long as a reaction to videos is chosen.
 - The on/off switch in the settings window glides: its thumb stretches on the way and settles at the other end (not when Windows animations are off).
 
 ### Fixed
@@ -22,7 +22,7 @@ All notable changes to this project are documented here. The format follows Keep
 - A box no longer flashes blue for a moment when you pick another entry.
 - Music folders inside OneDrive are searched including their subfolders.
 - Two quick clicks on the on/off switch count as two, and the keyboard keeps working where you left off after Alt+Tab.
-- Cancelling the uninstall starts AdMutify again if it was running, and a portable installation no longer goes into the folder of an installed copy.
+- Cancelling the uninstall of a copy installed only for you starts AdMutify again if it was running, and a portable installation no longer goes into the folder of an installed copy.
 - A silent setup that cannot go on ends by itself instead of waiting on an invisible message.
 
 ## [1.3.0] - 2026-12-06
