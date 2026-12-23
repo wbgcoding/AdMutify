@@ -275,18 +275,26 @@ begin
     Result := RegKeyExists(HKLM64, UninstallKey);
 end;
 
+// A silent setup has nobody to close a message; the reason goes to the setup log.
+procedure ShowUnlessSilent(const Text: String);
+begin
+  Log(Text);
+  if not WizardSilent then
+    MsgBox(Text, mbError, MB_OK);
+end;
+
 function InitializeSetup: Boolean;
 begin
   Result := True;
   if not IsPortableMode and OtherModeInstalled then
   begin
-    SuppressibleMsgBox(CustomMessage('OtherModeInstalled'), mbError, MB_OK, IDOK);
+    ShowUnlessSilent(CustomMessage('OtherModeInstalled'));
     Result := False;
     Exit;
   end;
   if not IsPortableMode and RunningInOtherSession then
   begin
-    SuppressibleMsgBox(CustomMessage('RunningOtherSession'), mbError, MB_OK, IDOK);
+    ShowUnlessSilent(CustomMessage('RunningOtherSession'));
     Result := False;
     Exit;
   end;
@@ -294,7 +302,7 @@ begin
   begin
     if CompareVersions(InstalledVersion, '{#AppVersion}') > 0 then
     begin
-      SuppressibleMsgBox(FmtMessage(CustomMessage('DowngradeBlocked'), [InstalledVersion, '{#AppVersion}']), mbError, MB_OK, IDOK);
+      ShowUnlessSilent(FmtMessage(CustomMessage('DowngradeBlocked'), [InstalledVersion, '{#AppVersion}']));
       Result := False;
       Exit;
     end;

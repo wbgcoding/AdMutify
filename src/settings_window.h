@@ -58,7 +58,3 @@ void SettingsWindowUpdateStatus();
 // Where the thumb of the on/off switch is right now (0 = off, 1 = on) and how far it is stretched.
 void SettingsWindowTogglePosition(float* pos, float* stretch);
 #endif
-#ifdef ADMUTIFY_REVIEW
-// Where the thumb of the on/off switch is right now (0 = off, 1 = on) and how far it is stretched.
-void SettingsWindowTogglePosition(float* pos, float* stretch);
-#endif
