@@ -27,7 +27,7 @@ constexpr const wchar_t* kEn[] = {
     L"On",  // ToggleOn
     L"Off",  // ToggleOff
     L"Start with Windows",                                                              // OptAutostart
-    L"No tray icon when starting with Windows",                                         // OptHideTray
+    L"Without tray icon",                                         // OptHideTray
     L"Applies when AdMutify starts with Windows. Open AdMutify again to show the icon.", // OptHideTrayHint
     L"During ads",                                                                      // GroupAds
     L"Mute",                                                                            // ModeMute
@@ -61,7 +61,7 @@ constexpr const wchar_t* kEn[] = {
     L"Close",                                                                           // Close
     L"Your settings file comes from a newer AdMutify version. Defaults are used and the file is left unchanged.",  // ErrSettingsNewer
     L"Could not save the settings. Check that the folder is writable.",                 // ErrSettingsSave
-    L"Could not change the Windows startup entry.",                                     // ErrAutostart
+    L"Could not change \"Start with Windows\".",                                     // ErrAutostart
     L"Win32 error %lu: %s",                                                             // ErrTechnical
     L"AdMutify closed unexpectedly",                                                    // CrashTitle
     L"Spotify's volume was restored. If this keeps happening, send the details to the developer.",  // CrashBody
@@ -90,7 +90,7 @@ constexpr const wchar_t* kDe[] = {
     L"An",  // ToggleOn
     L"Aus",  // ToggleOff
     L"Mit Windows starten",                                                             // OptAutostart
-    L"Beim Start mit Windows ohne Tray-Icon",                                           // OptHideTray
+    L"Ohne Tray-Icon",                                           // OptHideTray
     L"Gilt beim Start mit Windows. Zum Anzeigen AdMutify erneut öffnen.",            // OptHideTrayHint
     L"Bei Werbung",                                                                     // GroupAds
     L"Stummschalten",                                                                   // ModeMute
@@ -109,14 +109,14 @@ constexpr const wchar_t* kDe[] = {
     L"Ordner, zufällig",  // MusicShuffle
     L"Ordner, der Reihe nach",  // MusicOrder
     L"Spielt während der Werbung eigene Musik ab. Endet die Werbung, pausiert die Musik und läuft bei der nächsten Werbung an derselben Stelle weiter.",  // MusicHint
-    L"Keine Datei gewählt",  // MusicNoFile
-    L"Kein Ordner gewählt",  // MusicNoFolder
+    L"Keine Datei ausgewählt",  // MusicNoFile
+    L"Kein Ordner ausgewählt",  // MusicNoFolder
     L"Auswählen",  // MusicPick
     L"Lautstärke",  // MusicVolumeLabel
     L"Musikdatei auswählen",  // MusicPickFileTitle
     L"Musikordner auswählen",  // MusicPickFolderTitle
     L"Musikdateien",  // MusicFilterName
-    L"In diesem Ordner sind keine abspielbaren Musikdateien (%s). Wähle einen anderen Ordner.",  // ErrMusicEmpty
+    L"In diesem Ordner sind keine abspielbaren Musikdateien (%s). Wähle einen anderen Ordner aus.",  // ErrMusicEmpty
     L"Sprache",                                                                         // LanguageLabel
     L"System",                                                                          // LangSystem
     L"Einstellungen zurücksetzen",                                                 // ResetButton
@@ -124,7 +124,7 @@ constexpr const wchar_t* kDe[] = {
     L"Schließen",                                                                  // Close
     L"Die Einstellungsdatei stammt aus einer neueren AdMutify-Version. Es gelten die Standardwerte, die Datei bleibt unverändert.",  // ErrSettingsNewer
     L"Die Einstellungen konnten nicht gespeichert werden. Prüfe, ob der Ordner beschreibbar ist.",  // ErrSettingsSave
-    L"Der Autostart-Eintrag konnte nicht geändert werden.",                        // ErrAutostart
+    L"„Mit Windows starten“ konnte nicht geändert werden.",                        // ErrAutostart
     L"Win32-Fehler %lu: %s",                                                            // ErrTechnical
     L"AdMutify wurde unerwartet beendet",                                               // CrashTitle
     L"Die Spotify-Lautstärke wurde wiederhergestellt. Passiert das öfter, schick die Details an den Entwickler.",  // CrashBody
@@ -159,7 +159,7 @@ constexpr const wchar_t* kEs[] = {  // Spanish
     L"Encendido",  // ToggleOn
     L"Apagado",  // ToggleOff
     L"Iniciar con Windows",  // OptAutostart
-    L"Sin icono en el área de notificación al iniciar con Windows",  // OptHideTray
+    L"Sin icono en el área de notificación",  // OptHideTray
     L"Se aplica cuando AdMutify se inicia con Windows. Abre AdMutify de nuevo para mostrar el icono.",  // OptHideTrayHint
     L"Durante los anuncios",  // GroupAds
     L"Silenciar",  // ModeMute
@@ -168,7 +168,7 @@ constexpr const wchar_t* kEs[] = {  // Spanish
     L"%d %%",  // PercentValue
     L"Durante vídeos",  // MediaLabel
     L"No hacer nada",  // MediaOff
-    L"Bajar volumen de Spotify",  // MediaLower
+    L"Reducir volumen de Spotify",  // MediaLower
     L"Silenciar Spotify",  // MediaMute
     L"Pausar Spotify",  // MediaPause
     L"Se aplica a vídeos en otras aplicaciones. Solo reacciona al sonido de navegadores y reproductores de vídeo que dura unos segundos. Se ignoran los sonidos breves, los juegos y las llamadas.",  // MediaHint
@@ -193,7 +193,7 @@ constexpr const wchar_t* kEs[] = {  // Spanish
     L"Cerrar",  // Close
     L"El archivo de configuración procede de una versión más reciente de AdMutify. Se usan los valores predeterminados y el archivo no se modifica.",  // ErrSettingsNewer
     L"No se pudo guardar la configuración. Comprueba que se pueda escribir en la carpeta.",  // ErrSettingsSave
-    L"No se pudo cambiar la entrada de inicio de Windows.",  // ErrAutostart
+    L"No se pudo cambiar «Iniciar con Windows».",  // ErrAutostart
     L"Error de Win32 %lu: %s",  // ErrTechnical
     L"AdMutify se cerró inesperadamente",  // CrashTitle
     L"Se restauró el volumen de Spotify. Si esto sigue ocurriendo, envía los detalles al desarrollador.",  // CrashBody
@@ -201,16 +201,16 @@ constexpr const wchar_t* kEs[] = {  // Spanish
     L"Copiar detalles",  // CrashCopy
     L"Abrir carpeta de registros",  // CrashOpenLogs
     L"Spotify Premium no tiene anuncios",  // PremiumHint
-    L"Mostrar ajustes",  // PremiumShowSettings
+    L"Mostrar configuración",  // PremiumShowSettings
 };
 static_assert(std::size(kEs) == kCount, "Spanish table size mismatch");
 
 constexpr const wchar_t* kPt[] = {  // Brazilian Portuguese
     L"Ativo: nenhum anúncio",  // StatusActive
     L"Premium: sem anúncios",  // StatusPremium
-    L"Anúncio: sem som",  // StatusMuted
+    L"Anúncio: silenciado",  // StatusMuted
     L"Anúncio: volume reduzido (%d%%)",  // StatusLowered
-    L"Vídeo: sem som",  // StatusMediaMuted
+    L"Vídeo: silenciado",  // StatusMediaMuted
     L"Vídeo: volume reduzido (%d%%)",  // StatusMediaLowered
     L"Vídeo: Spotify pausado",  // StatusMediaPaused
     L"Spotify não encontrado",  // StatusNoSpotify
@@ -223,7 +223,7 @@ constexpr const wchar_t* kPt[] = {  // Brazilian Portuguese
     L"Ligado",  // ToggleOn
     L"Desligado",  // ToggleOff
     L"Iniciar com o Windows",  // OptAutostart
-    L"Não mostrar ícone na área de notificação ao iniciar com o Windows",  // OptHideTray
+    L"Sem ícone na área de notificação",  // OptHideTray
     L"Aplica-se quando o AdMutify inicia com o Windows. Abra o AdMutify novamente para mostrar o ícone.",  // OptHideTrayHint
     L"Durante anúncios",  // GroupAds
     L"Silenciar",  // ModeMute
@@ -257,7 +257,7 @@ constexpr const wchar_t* kPt[] = {  // Brazilian Portuguese
     L"Fechar",  // Close
     L"O arquivo de configurações veio de uma versão mais recente do AdMutify. Os valores padrão são usados e o arquivo não é alterado.",  // ErrSettingsNewer
     L"Não foi possível salvar as configurações. Verifique se é possível gravar na pasta.",  // ErrSettingsSave
-    L"Não foi possível alterar a entrada de inicialização do Windows.",  // ErrAutostart
+    L"Não foi possível alterar “Iniciar com o Windows”.",  // ErrAutostart
     L"Erro do Win32 %lu: %s",  // ErrTechnical
     L"AdMutify foi fechado inesperadamente",  // CrashTitle
     L"O volume do Spotify foi restaurado. Se isso continuar acontecendo, envie os detalhes ao desenvolvedor.",  // CrashBody
@@ -272,9 +272,9 @@ static_assert(std::size(kPt) == kCount, "Brazilian Portuguese table size mismatc
 constexpr const wchar_t* kIt[] = {  // Italian
     L"Attivo: nessuna pubblicità",  // StatusActive
     L"Premium: niente pubblicità",  // StatusPremium
-    L"Pubblicità: audio disattivato",  // StatusMuted
+    L"Pubblicità: silenziata",  // StatusMuted
     L"Pubblicità: volume ridotto (%d%%)",  // StatusLowered
-    L"Video: audio disattivato",  // StatusMediaMuted
+    L"Video: silenziato",  // StatusMediaMuted
     L"Video: volume ridotto (%d%%)",  // StatusMediaLowered
     L"Video: Spotify in pausa",  // StatusMediaPaused
     L"Spotify non trovato",  // StatusNoSpotify
@@ -287,17 +287,17 @@ constexpr const wchar_t* kIt[] = {  // Italian
     L"Acceso",  // ToggleOn
     L"Spento",  // ToggleOff
     L"Avvia con Windows",  // OptAutostart
-    L"Nessuna icona nell'area di notifica all'avvio con Windows",  // OptHideTray
+    L"Senza icona nell'area di notifica",  // OptHideTray
     L"Si applica quando AdMutify si avvia con Windows. Apri di nuovo AdMutify per visualizzare l'icona.",  // OptHideTrayHint
     L"Durante la pubblicità",  // GroupAds
-    L"Disattiva audio",  // ModeMute
+    L"Silenzia",  // ModeMute
     L"Riduci volume",  // ModeLower
     L"Riproduci la tua musica",  // ModeMusic
     L"%d%%",  // PercentValue
     L"Durante i video",  // MediaLabel
     L"Nessuna azione",  // MediaOff
     L"Riduci volume di Spotify",  // MediaLower
-    L"Disattiva audio di Spotify",  // MediaMute
+    L"Silenzia Spotify",  // MediaMute
     L"Metti Spotify in pausa",  // MediaPause
     L"Vale per i video in altre app. Reagisce solo all'audio di browser e lettori video che dura alcuni secondi. I suoni brevi, i giochi e le chiamate vengono ignorati.",  // MediaHint
     L"Riduci a",  // MediaPercentLabel
@@ -321,7 +321,7 @@ constexpr const wchar_t* kIt[] = {  // Italian
     L"Chiudi",  // Close
     L"Il file delle impostazioni proviene da una versione più recente di AdMutify. Vengono usati i valori predefiniti e il file non viene modificato.",  // ErrSettingsNewer
     L"Non è stato possibile salvare le impostazioni. Verifica che sia possibile scrivere nella cartella.",  // ErrSettingsSave
-    L"Non è stato possibile modificare la voce di avvio di Windows.",  // ErrAutostart
+    L"Non è stato possibile modificare «Avvia con Windows».",  // ErrAutostart
     L"Errore Win32 %lu: %s",  // ErrTechnical
     L"AdMutify si è chiuso in modo imprevisto",  // CrashTitle
     L"Il volume di Spotify è stato ripristinato. Se il problema persiste, invia i dettagli allo sviluppatore.",  // CrashBody
@@ -351,7 +351,7 @@ constexpr const wchar_t* kNl[] = {  // Dutch
     L"Aan",  // ToggleOn
     L"Uit",  // ToggleOff
     L"Opstarten met Windows",  // OptAutostart
-    L"Geen pictogram in het systeemvak bij opstarten met Windows",  // OptHideTray
+    L"Zonder pictogram in het systeemvak",  // OptHideTray
     L"Geldt wanneer AdMutify met Windows wordt opgestart. Open AdMutify opnieuw om het pictogram weer te geven.",  // OptHideTrayHint
     L"Tijdens advertenties",  // GroupAds
     L"Dempen",  // ModeMute
@@ -360,7 +360,7 @@ constexpr const wchar_t* kNl[] = {  // Dutch
     L"%d%%",  // PercentValue
     L"Tijdens video's",  // MediaLabel
     L"Niets doen",  // MediaOff
-    L"Spotify zachter zetten",  // MediaLower
+    L"Volume van Spotify verlagen",  // MediaLower
     L"Spotify dempen",  // MediaMute
     L"Spotify pauzeren",  // MediaPause
     L"Geldt voor video's in andere apps. Reageert alleen op geluid van browsers en videospelers dat enkele seconden aanhoudt. Korte geluiden, games en oproepen worden genegeerd.",  // MediaHint
@@ -385,14 +385,14 @@ constexpr const wchar_t* kNl[] = {  // Dutch
     L"Sluiten",  // Close
     L"Het instellingenbestand is afkomstig van een nieuwere versie van AdMutify. De standaardwaarden worden gebruikt en het bestand blijft ongewijzigd.",  // ErrSettingsNewer
     L"De instellingen kunnen niet worden opgeslagen. Controleer of naar de map kan worden geschreven.",  // ErrSettingsSave
-    L"Het Windows-opstartitem kan niet worden gewijzigd.",  // ErrAutostart
+    L"‘Opstarten met Windows’ kan niet worden gewijzigd.",  // ErrAutostart
     L"Win32-fout %lu: %s",  // ErrTechnical
     L"AdMutify is onverwacht afgesloten",  // CrashTitle
     L"Het volume van Spotify is hersteld. Als dit blijft gebeuren, stuur je de details naar de ontwikkelaar.",  // CrashBody
     L"Het volume van Spotify kon niet worden hersteld. Controleer het in de volumemixer van Windows. Als dit blijft gebeuren, stuur je de details naar de ontwikkelaar.",  // CrashBodyNotRestored
     L"Details kopiëren",  // CrashCopy
     L"Map met logboeken openen",  // CrashOpenLogs
-    L"Spotify Premium speelt geen advertenties",  // PremiumHint
+    L"Spotify Premium speelt geen advertenties af",  // PremiumHint
     L"Instellingen tonen",  // PremiumShowSettings
 };
 static_assert(std::size(kNl) == kCount, "Dutch table size mismatch");
@@ -401,9 +401,9 @@ constexpr const wchar_t* kPl[] = {  // Polish
     L"Aktywny: brak reklam",  // StatusActive
     L"Premium: brak reklam",  // StatusPremium
     L"Reklama: wyciszona",  // StatusMuted
-    L"Reklama: ściszono do %d %%",  // StatusLowered
+    L"Reklama: głośność zmniejszona (%d %%)",  // StatusLowered
     L"Wideo: wyciszone",  // StatusMediaMuted
-    L"Wideo: ściszono do %d %%",  // StatusMediaLowered
+    L"Wideo: głośność zmniejszona (%d %%)",  // StatusMediaLowered
     L"Wideo: Spotify wstrzymane",  // StatusMediaPaused
     L"Nie znaleziono Spotify",  // StatusNoSpotify
     L"Wyłączone",  // StatusDisabled
@@ -415,7 +415,7 @@ constexpr const wchar_t* kPl[] = {  // Polish
     L"Włączone",  // ToggleOn
     L"Wyłączone",  // ToggleOff
     L"Uruchamiaj z systemem Windows",  // OptAutostart
-    L"Bez ikony w obszarze powiadomień po uruchomieniu z systemem Windows",  // OptHideTray
+    L"Bez ikony w obszarze powiadomień",  // OptHideTray
     L"Dotyczy uruchamiania AdMutify z systemem Windows. Aby wyświetlić ikonę, otwórz ponownie AdMutify.",  // OptHideTrayHint
     L"Podczas reklam",  // GroupAds
     L"Wycisz",  // ModeMute
@@ -424,7 +424,7 @@ constexpr const wchar_t* kPl[] = {  // Polish
     L"%d %%",  // PercentValue
     L"Podczas wideo",  // MediaLabel
     L"Nic nie rób",  // MediaOff
-    L"Ścisz Spotify",  // MediaLower
+    L"Zmniejsz głośność Spotify",  // MediaLower
     L"Wycisz Spotify",  // MediaMute
     L"Wstrzymaj Spotify",  // MediaPause
     L"Dotyczy wideo w innych aplikacjach. Reaguje tylko na dźwięk z przeglądarek i odtwarzaczy wideo, który trwa kilka sekund. Krótkie dźwięki, gry i połączenia są ignorowane.",  // MediaHint
@@ -449,7 +449,7 @@ constexpr const wchar_t* kPl[] = {  // Polish
     L"Zamknij",  // Close
     L"Plik ustawień pochodzi z nowszej wersji AdMutify. Używane są wartości domyślne, a plik pozostaje niezmieniony.",  // ErrSettingsNewer
     L"Nie można zapisać ustawień. Sprawdź, czy można zapisywać w tym folderze.",  // ErrSettingsSave
-    L"Nie można zmienić wpisu uruchamiania systemu Windows.",  // ErrAutostart
+    L"Nie można zmienić opcji „Uruchamiaj z systemem Windows”.",  // ErrAutostart
     L"Błąd Win32 %lu: %s",  // ErrTechnical
     L"AdMutify nieoczekiwanie zakończył działanie",  // CrashTitle
     L"Przywrócono głośność Spotify. Jeśli problem się powtarza, wyślij szczegóły deweloperowi.",  // CrashBody
@@ -465,9 +465,9 @@ constexpr const wchar_t* kTr[] = {  // Turkish
     L"Etkin: reklam oynatılmıyor",  // StatusActive
     L"Premium: reklam yok",  // StatusPremium
     L"Reklam: sesi kapatıldı",  // StatusMuted
-    L"Reklam: ses azaltıldı (%%%d)",  // StatusLowered
+    L"Reklam: ses düzeyi azaltıldı (%%%d)",  // StatusLowered
     L"Video: sesi kapatıldı",  // StatusMediaMuted
-    L"Video: ses azaltıldı (%%%d)",  // StatusMediaLowered
+    L"Video: ses düzeyi azaltıldı (%%%d)",  // StatusMediaLowered
     L"Video: Spotify duraklatıldı",  // StatusMediaPaused
     L"Spotify bulunamadı",  // StatusNoSpotify
     L"Devre dışı",  // StatusDisabled
@@ -475,29 +475,29 @@ constexpr const wchar_t* kTr[] = {  // Turkish
     L"Ayarlar",  // MenuSettings
     L"Çıkış",  // MenuExit
     L"Bildirim alanından gizle",  // MenuHideTray
-    L"Sessize alınan reklamlar",  // AdsMutedCaption
+    L"Sesi kapatılan reklamlar",  // AdsMutedCaption
     L"Açık",  // ToggleOn
     L"Kapalı",  // ToggleOff
     L"Windows ile başlat",  // OptAutostart
-    L"Windows ile başlatıldığında bildirim alanı simgesini gösterme",  // OptHideTray
+    L"Bildirim alanı simgesi olmadan",  // OptHideTray
     L"AdMutify Windows ile başlatıldığında geçerlidir. Simgeyi göstermek için AdMutify'ı yeniden açın.",  // OptHideTrayHint
     L"Reklamlar sırasında",  // GroupAds
     L"Sesi kapat",  // ModeMute
-    L"Ses düzeyini düşür",  // ModeLower
-    L"Kendi müziğini çal",  // ModeMusic
+    L"Ses düzeyini azalt",  // ModeLower
+    L"Kendi müziğinizi çal",  // ModeMusic
     L"%%%d",  // PercentValue
     L"Video sırasında",  // MediaLabel
     L"Hiçbir şey yapma",  // MediaOff
-    L"Spotify'ın sesini azalt",  // MediaLower
+    L"Spotify'ın ses düzeyini azalt",  // MediaLower
     L"Spotify'ın sesini kapat",  // MediaMute
     L"Spotify'ı duraklat",  // MediaPause
     L"Diğer uygulamalardaki videolar için geçerlidir. Yalnızca tarayıcılardan ve video oynatıcılardan gelen ve birkaç saniye süren sese tepki verir. Kısa sesler, oyunlar ve aramalar yok sayılır.",  // MediaHint
-    L"Şuna düşür",  // MediaPercentLabel
+    L"Şu düzeye azalt",  // MediaPercentLabel
     L"Kaynak",  // MusicSource
     L"Tek dosya",  // MusicFile
     L"Klasör, karışık",  // MusicShuffle
     L"Klasör, sırayla",  // MusicOrder
-    L"Reklamlar sırasında kendi müziğini çalar. Reklam bitince müzik duraklar ve sonraki reklamda aynı yerden devam eder.",  // MusicHint
+    L"Reklamlar sırasında kendi müziğinizi çalar. Reklam bitince müzik duraklar ve sonraki reklamda aynı yerden devam eder.",  // MusicHint
     L"Dosya seçilmedi",  // MusicNoFile
     L"Klasör seçilmedi",  // MusicNoFolder
     L"Seç",  // MusicPick
@@ -505,7 +505,7 @@ constexpr const wchar_t* kTr[] = {  // Turkish
     L"Müzik dosyası seç",  // MusicPickFileTitle
     L"Müzik klasörü seç",  // MusicPickFolderTitle
     L"Müzik dosyaları",  // MusicFilterName
-    L"Bu klasörde çalınabilir müzik dosyası yok (%s). Başka bir klasör seç.",  // ErrMusicEmpty
+    L"Bu klasörde çalınabilir müzik dosyası yok (%s). Başka bir klasör seçin.",  // ErrMusicEmpty
     L"Dil",  // LanguageLabel
     L"Sistem",  // LangSystem
     L"Ayarları sıfırla",  // ResetButton
@@ -513,7 +513,7 @@ constexpr const wchar_t* kTr[] = {  // Turkish
     L"Kapat",  // Close
     L"Ayar dosyanız daha yeni bir AdMutify sürümünden geliyor. Varsayılan değerler kullanılır ve dosya değiştirilmez.",  // ErrSettingsNewer
     L"Ayarlar kaydedilemedi. Klasöre yazılabildiğini kontrol edin.",  // ErrSettingsSave
-    L"Windows başlangıç girdisi değiştirilemedi.",  // ErrAutostart
+    L"“Windows ile başlat” ayarı değiştirilemedi.",  // ErrAutostart
     L"Win32 hatası %lu: %s",  // ErrTechnical
     L"AdMutify beklenmedik şekilde kapandı",  // CrashTitle
     L"Spotify'ın ses düzeyi geri yüklendi. Bu durum devam ederse ayrıntıları geliştiriciye gönderin.",  // CrashBody
@@ -543,7 +543,7 @@ constexpr const wchar_t* kJa[] = {  // Japanese
     L"オン",  // ToggleOn
     L"オフ",  // ToggleOff
     L"Windows と同時に起動",  // OptAutostart
-    L"Windows と同時に起動するときに通知領域のアイコンを表示しない",  // OptHideTray
+    L"通知領域のアイコンを表示しない",  // OptHideTray
     L"AdMutify を Windows と同時に起動する場合に適用されます。アイコンを表示するには、AdMutify をもう一度開いてください。",  // OptHideTrayHint
     L"広告の再生中",  // GroupAds
     L"ミュート",  // ModeMute
@@ -561,7 +561,7 @@ constexpr const wchar_t* kJa[] = {  // Japanese
     L"1 つのファイル",  // MusicFile
     L"フォルダー、シャッフル",  // MusicShuffle
     L"フォルダー、順番どおり",  // MusicOrder
-    L"広告の再生中に自分の音楽を流します。広告が終わると音楽は一時停止し、次の広告で同じ位置から再開します。",  // MusicHint
+    L"広告の再生中に自分の音楽を再生します。広告が終わると音楽は一時停止し、次の広告で同じ位置から再開します。",  // MusicHint
     L"ファイルが選択されていません",  // MusicNoFile
     L"フォルダーが選択されていません",  // MusicNoFolder
     L"選択",  // MusicPick
@@ -577,7 +577,7 @@ constexpr const wchar_t* kJa[] = {  // Japanese
     L"閉じる",  // Close
     L"設定ファイルは新しいバージョンの AdMutify で作成されています。既定値を使用し、ファイルは変更しません。",  // ErrSettingsNewer
     L"設定を保存できませんでした。フォルダーに書き込めることを確認してください。",  // ErrSettingsSave
-    L"Windows のスタートアップ項目を変更できませんでした。",  // ErrAutostart
+    L"「Windows と同時に起動」を変更できませんでした。",  // ErrAutostart
     L"Win32 エラー %lu: %s",  // ErrTechnical
     L"AdMutify が予期せず終了しました",  // CrashTitle
     L"Spotify の音量を元に戻しました。この問題が繰り返し発生する場合は、詳細を開発者に送信してください。",  // CrashBody
@@ -607,7 +607,7 @@ constexpr const wchar_t* kZh[] = {  // Simplified Chinese
     L"开",  // ToggleOn
     L"关",  // ToggleOff
     L"随 Windows 启动",  // OptAutostart
-    L"随 Windows 启动时不显示通知区域图标",  // OptHideTray
+    L"不显示通知区域图标",  // OptHideTray
     L"适用于 AdMutify 随 Windows 启动的情况。要显示图标，请再次打开 AdMutify。",  // OptHideTrayHint
     L"播放广告时",  // GroupAds
     L"静音",  // ModeMute
@@ -641,7 +641,7 @@ constexpr const wchar_t* kZh[] = {  // Simplified Chinese
     L"关闭",  // Close
     L"你的设置文件来自较新版本的 AdMutify。将使用默认值，并且不会更改该文件。",  // ErrSettingsNewer
     L"无法保存设置。请检查该文件夹是否可写。",  // ErrSettingsSave
-    L"无法更改 Windows 启动项。",  // ErrAutostart
+    L"无法更改“随 Windows 启动”。",  // ErrAutostart
     L"Win32 错误 %lu：%s",  // ErrTechnical
     L"AdMutify 意外关闭",  // CrashTitle
     L"Spotify 音量已恢复。如果此问题持续发生，请将详细信息发送给开发者。",  // CrashBody

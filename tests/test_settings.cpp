@@ -55,15 +55,15 @@ TEST(settings_file_comments_every_key) {
         if (at == std::string::npos) continue;
         const size_t lineStart = text.rfind("\r\n", at - 1);
         CHECK(lineStart != std::string::npos && text.compare(lineStart + 2, 2, "# ") == 0);
-        // Every comment ends with the standard value of its key.
+        // Every comment ends with the default of its key.
         if (lineStart != std::string::npos) {
             const std::string comment = text.substr(lineStart + 2, at - lineStart - 2);
-            CHECK(comment.find(" [standard: ") != std::string::npos && comment.back() == ']');
+            CHECK(comment.find(" [default: ") != std::string::npos && comment.back() == ']');
         }
     }
     CHECK(text.find("\r\nenabled=1\r\n") != std::string::npos);
-    CHECK(text.find("# AdMutify on (1) or off (0). [standard: 1]\r\nenabled=") != std::string::npos);
-    CHECK(text.find("[standard: empty]\r\nad_music_path=\r\n") != std::string::npos);
+    CHECK(text.find("# AdMutify on (1) or off (0). [default: 1]\r\nenabled=") != std::string::npos);
+    CHECK(text.find("[default: empty]\r\nad_music_path=\r\n") != std::string::npos);
     // The comments are skipped when the file is read back.
     Settings back;
     CHECK(ParseSettings(text, back));

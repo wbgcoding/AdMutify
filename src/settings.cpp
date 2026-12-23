@@ -131,11 +131,11 @@ std::string FormatSettings(const Settings& s) {
         out += title;
         out += " ====\r\n";
     };
-    auto key = [&](const char* comment, const char* name, const std::string& value, const char* standard) {
+    auto key = [&](const char* comment, const char* name, const std::string& value, const char* fallback) {
         out += "\r\n# ";
         out += comment;
-        out += " [standard: ";
-        out += standard;
+        out += " [default: ";
+        out += fallback;
         out += "]\r\n";
         out += name;
         out += "=";
@@ -144,7 +144,7 @@ std::string FormatSettings(const Settings& s) {
     };
     out += "# AdMutify settings\r\n";
     out += "# Exit AdMutify before editing; changes apply at the next start.\r\n";
-    out += "# An invalid value falls back to its standard value, shown as [standard: ...].\r\n";
+    out += "# An invalid value falls back to its default, shown as [default: ...].\r\n";
     out += "# Start with Windows is not set here: it is the entry in the Windows startup apps.\r\n";
 
     section("General");
@@ -165,7 +165,7 @@ std::string FormatSettings(const Settings& s) {
     key("mode=music: music volume, 0 to 100 percent in steps of 5.", "ad_music_volume",
         std::to_string(s.adMusicVolume), "50");
 
-    section("During videos in other apps");
+    section("During videos");
     key("off, lower, mute or pause Spotify.", "media",
         s.media == MediaMode::Lower ? "lower"
         : (s.media == MediaMode::Mute ? "mute" : (s.media == MediaMode::Pause ? "pause" : "off")),
