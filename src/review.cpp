@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <string>
@@ -20,6 +21,7 @@
 #include "autostart.h"
 #include "crash.h"
 #include "settings.h"
+#include "settings_ui.h"
 #include "settings_window.h"
 #include "strings.h"
 #include "theme.h"
@@ -196,7 +198,8 @@ bool ShootSettings(const std::wstring& path, bool armReset) {
     if (!hwnd) return false;
     if (armReset) {
         SettingsWindowArmReset();
-        PumpFor(150);
+        // The colour and the text of the button change softly.
+        PumpFor(400);
     }
     bool ok = CaptureWindow(hwnd, path);
     DestroyWindow(hwnd);
@@ -785,6 +788,195 @@ int RunToggleMotionTest(const std::wstring& outDir) {
     return failures ? 1 : 0;
 }
 
+// One motion under test: how to send it there and back, and how far it is (0 to 1).
+struct MotionCase {
+    std::string name;
+    HWND ctl;
+    std::function<void()> there;
+    std::function<void()> back;
+    std::function<float()> now;
+};
+
+constexpr ULONGLONG kCaseBackMs = 400;
+constexpr ULONGLONG kCaseAgainMs = 800;
+constexpr ULONGLONG kCaseTurnMs = 870;
+constexpr ULONGLONG kCaseEndMs = 1300;
+
+// Runs on a timer, so it also goes on while a menu is open.
+struct MotionRecorder {
+    const MotionCase* test = nullptr;
+    ULONGLONG start = 0;
+    size_t step = 0;
+    std::vector<std::pair<ULONGLONG, float>> frames;
+} g_recorder;
+
+void CALLBACK OnRecorderTick(HWND, UINT, UINT_PTR, DWORD) {
+    if (!g_recorder.test) return;
+    const ULONGLONG t = GetTickCount64() - g_recorder.start;
+    g_recorder.frames.emplace_back(t, g_recorder.test->now());
+    constexpr ULONGLONG kSteps[] = {0, kCaseBackMs, kCaseAgainMs, kCaseTurnMs};
+    if (g_recorder.step >= std::size(kSteps) || t < kSteps[g_recorder.step]) return;
+    const bool there = g_recorder.step++ % 2 == 0;
+    there ? g_recorder.test->there() : g_recorder.test->back();
+}
+
+// Records the soft changes of the controls: mouse over, pressed, checked, menu open, text. Each goes there, back, there
+// again and turns around half way; saves the frames for the motion check (<name>.frames.json) and a picture from the
+// middle and the end of all together. With Windows animations off everything must change at once.
+int RunMotionTest(const std::wstring& outDir) {
+    using settings_ui::Channel;
+    SetThemeOverride(1);
+    Settings s;
+    s.language = Language::English;
+    AppUseInMemorySettings(s);
+    SetLanguage(s.language);
+    BOOL animations = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
+    auto setAnimations = [](BOOL on) {
+        SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, reinterpret_cast<void*>(static_cast<INT_PTR>(on)), 0);
+    };
+    OpenSettingsWindow();
+    PumpFor(600);
+    HWND hwnd = SettingsWindowHandle();
+    if (!hwnd) return 2;
+    setAnimations(TRUE);
+    int failures = 0;
+    auto expect = [&](bool ok, const std::string& what) {
+        if (ok) return;
+        Print("failed: " + what + "\n");
+        ++failures;
+    };
+    auto away = [hwnd] {
+        RECT rc;
+        GetWindowRect(hwnd, &rc);
+        SetCursorPos(rc.left + 4, rc.top + 4);
+    };
+    away();
+    PumpFor(300);
+
+    std::vector<MotionCase> cases;
+    auto add = [&](const char* name, int id, Channel channel, auto there, auto back) {
+        HWND ctl = GetDlgItem(hwnd, id);
+        cases.push_back({name, ctl, [ctl, there] { there(ctl); }, [ctl, back] { back(ctl); },
+                         [ctl, channel] { return settings_ui::MotionNow(ctl, channel); }});
+    };
+    auto over = [](HWND c) {
+        RECT rc;
+        GetWindowRect(c, &rc);
+        SetCursorPos(rc.left + (rc.bottom - rc.top) / 2, (rc.top + rc.bottom) / 2);
+    };
+    auto leave = [away](HWND) { away(); };
+    auto press = [](HWND c) { SendMessageW(c, BM_SETSTATE, TRUE, 0); };
+    auto release = [](HWND c) { SendMessageW(c, BM_SETSTATE, FALSE, 0); };
+    auto check = [](HWND c) { SendMessageW(c, BM_SETCHECK, BST_CHECKED, 0); };
+    auto uncheck = [](HWND c) { SendMessageW(c, BM_SETCHECK, BST_UNCHECKED, 0); };
+    uncheck(GetDlgItem(hwnd, IDC_AUTOSTART));
+    PumpFor(300);
+    add("hover-button", IDC_CLOSE, Channel::Hover, over, leave);
+    add("hover-switch", IDC_ENABLED, Channel::Hover, over, leave);
+    add("hover-box", IDC_LANGUAGE, Channel::Hover, over, leave);
+    add("hover-check", IDC_AUTOSTART, Channel::Hover, over, leave);
+    add("press-button", IDC_CLOSE, Channel::Press, press, release);
+    add("press-check", IDC_AUTOSTART, Channel::Press, press, release);
+    add("check", IDC_AUTOSTART, Channel::Check, check, uncheck);
+    add("radio", IDC_MODE_LOWER, Channel::Check, check, uncheck);
+    add("chevron", IDC_LANGUAGE, Channel::Open, [](HWND c) { PostMessageW(c, CB_SHOWDROPDOWN, TRUE, 0); }, [](HWND) { EndMenu(); });
+    auto arm = [](HWND) { SettingsWindowArmReset(); };
+    auto disarm = [](HWND) { settings_ui::DisarmReset(); };
+    add("reset-colour", IDC_RESET, Channel::Check, arm, disarm);
+    auto addText = [&](const char* name, int id, const std::wstring& second, auto there, auto back) {
+        HWND ctl = GetDlgItem(hwnd, id);
+        cases.push_back({name, ctl, there, back, [ctl, second] { return settings_ui::TextMotionNow(ctl, second); }});
+    };
+    addText("reset-text", IDC_RESET, Str(StrId::ResetConfirm), [] { SettingsWindowArmReset(); }, [] { settings_ui::DisarmReset(); });
+    HWND status = GetDlgItem(hwnd, IDC_STATUS);
+    const std::wstring first = Str(StrId::StatusActive);
+    const std::wstring second = Str(StrId::StatusDisabled);
+    SetWindowTextW(status, first.c_str());
+    PumpFor(400);
+    addText("status-text", IDC_STATUS, second, [=] { SetWindowTextW(status, second.c_str()); }, [=] { SetWindowTextW(status, first.c_str()); });
+    HWND toggle = GetDlgItem(hwnd, IDC_ENABLED);
+    auto click = [toggle] { SendMessageW(toggle, BM_CLICK, 0, 0); };
+    addText("switch-text", IDC_ENABLED, Str(StrId::ToggleOff), click, click);
+
+    for (const MotionCase& c : cases) {
+        expect(c.now() == 0, c.name + ": starts at rest");
+        g_recorder = {&c, GetTickCount64(), 0, {}};
+        const UINT_PTR timer = SetTimer(nullptr, 0, 10, &OnRecorderTick);
+        PumpFor(static_cast<DWORD>(kCaseEndMs));
+        KillTimer(nullptr, timer);
+        g_recorder.test = nullptr;
+        struct Phase {
+            const char* name;
+            ULONGLONG from, to;
+            float end;
+        };
+        std::string phases;
+        for (const Phase& phase : {Phase{"open", 0, kCaseBackMs, 1}, Phase{"close", kCaseBackMs, kCaseAgainMs, 0},
+                                   Phase{"interrupt", kCaseAgainMs, kCaseEndMs + 1000, 0}}) {
+            std::string frames;
+            int count = 0;
+            int between = 0;
+            float last = -1;
+            float step = 0;
+            for (const auto& [t, value] : g_recorder.frames) {
+                if (t < phase.from || t >= phase.to) continue;
+                if (count) step = (std::max)(step, std::abs(value - last));
+                last = value;
+                if (value > 0.02f && value < 0.98f) ++between;
+                char line[120];
+                snprintf(line, sizeof(line), "%s{\"t\":%llu,\"boxes\":{\"v\":[%.2f,0,1,1]}}", count++ ? "," : "", t - phase.from, value * 100);
+                frames += line;
+            }
+            const std::string at = c.name + ", " + phase.name + ": ";
+            expect(count >= 10, at + "only " + std::to_string(count) + " frames");
+            expect(between >= 3, at + "only " + std::to_string(between) + " frames on the way");
+            expect(last == phase.end, at + "ends at " + std::to_string(last));
+            expect(step < 0.6f, at + "jumps by " + std::to_string(step));
+            phases += std::string(phases.empty() ? "" : ",") + "{\"name\":\"" + phase.name + "\",\"frames\":[" + frames + "]}";
+        }
+        expect(!KillTimer(c.ctl, settings_ui::kMotionTimer), c.name + ": frame timer still runs at rest");
+        const std::string json = "{\"surface\":\"settings\",\"size\":\"default\",\"trigger\":\"" + c.name +
+                                 "\",\"restores\":true,\"elements\":{\"v\":{\"name\":\"" + c.name + "\",\"parent\":\"\"}},\"phases\":[" +
+                                 phases + "]}";
+        HANDLE file = CreateFileW((outDir + L"\\" + Utf8ToWide(c.name) + L".frames.json").c_str(), GENERIC_WRITE, 0, nullptr,
+                                  CREATE_ALWAYS, 0, nullptr);
+        DWORD written = 0;
+        if (file == INVALID_HANDLE_VALUE || !WriteFile(file, json.data(), static_cast<DWORD>(json.size()), &written, nullptr)) ++failures;
+        if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    }
+
+    // The menu would hold the loop; the reset is there twice, as colour and as text.
+    auto all = [&](bool there) {
+        for (const MotionCase& c : cases)
+            if (c.name != "chevron" && c.name != "reset-text" && c.name.rfind("hover", 0) != 0) there ? c.there() : c.back();
+    };
+    all(true);
+    PumpFor(80);
+    if (!CaptureWindow(hwnd, outDir + L"\\motion_mid.png")) ++failures;
+    PumpFor(400);
+    if (!CaptureWindow(hwnd, outDir + L"\\motion_end.png")) ++failures;
+    all(false);
+    PumpFor(400);
+
+    setAnimations(FALSE);
+    for (const MotionCase& c : cases) {
+        if (c.name == "chevron" || c.name.rfind("hover", 0) == 0) continue;
+        c.there();
+        RedrawWindow(c.ctl, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+        expect(c.now() == 1, c.name + ": changes at once without animations");
+        c.back();
+        RedrawWindow(c.ctl, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+        expect(c.now() == 0, c.name + ": changes back at once without animations");
+        expect(!KillTimer(c.ctl, settings_ui::kMotionTimer), c.name + ": no frame timer without animations");
+    }
+    setAnimations(animations);
+    DestroyWindow(hwnd);
+    PumpFor(100);
+    Print(failures ? "motion test failed\n" : "motion test ok\n");
+    return failures ? 1 : 0;
+}
+
 // The pixels a control shows right now, painted or not.
 std::vector<COLORREF> ShownPixels(HWND ctl) {
     RECT rc{};
@@ -1071,6 +1263,7 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
     bool rowMoveTest = false;
     bool flashTest = false;
     bool toggleMotionTest = false;
+    bool motionTest = false;
     for (int i = 1; i < argc; ++i) {
         std::wstring_view a = argv[i];
         if (a == L"--review" && i + 1 < argc && std::wstring_view(argv[i + 1]) == L"ids") {
@@ -1114,6 +1307,8 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
             flashTest = true;
         } else if (a == L"--toggle-motion-test") {
             toggleMotionTest = true;
+        } else if (a == L"--motion-test") {
+            motionTest = true;
         } else if (a == L"--crash-test") {
             crash = true;
         } else if (a == L"--crash-test-nothread") {
@@ -1146,11 +1341,11 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
         exitCode = RunDpiTest(out);
         return true;
     }
-    if (toggleMotionTest) {
+    if (toggleMotionTest || motionTest) {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
         EnsureDirectory(out);
-        exitCode = RunToggleMotionTest(out);
+        exitCode = motionTest ? RunMotionTest(out) : RunToggleMotionTest(out);
         return true;
     }
     if (flashTest) {
