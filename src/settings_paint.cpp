@@ -304,6 +304,7 @@ LRESULT CALLBACK ComboProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_
     }
     if (IsHighContrast()) return DefSubclassProc(h, msg, wParam, lParam);
     switch (msg) {
+        case WM_PRINTCLIENT:
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC dc = wParam ? reinterpret_cast<HDC>(wParam) : BeginPaint(h, &ps);
@@ -472,6 +473,7 @@ LRESULT CALLBACK SliderProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT
             EndPaint(h, &ps);
             return 0;
         }
+        case WM_PRINTCLIENT: PaintSlider(h, reinterpret_cast<HDC>(wParam)); return 0;
         case WM_MOUSEMOVE:
         case WM_MOUSELEAVE: TrackHover(h, msg); break;
         case WM_NCDESTROY: RemoveWindowSubclass(h, SliderProc, 2); break;
@@ -719,6 +721,13 @@ LRESULT CALLBACK StatusProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT
     return DefSubclassProc(h, msg, wParam, lParam);
 }
 
+void PaintBackground(HDC dc, const RECT& rc, const RECT (&cards)[4]) {
+    FillRect(dc, &rc, w.bg);
+    const float radius = static_cast<float>(Scale(8));
+    for (const RECT& card : cards)
+        if (card.bottom > card.top) FillRounded(dc, card, radius, ThemeCard(), ThemeCardBorder());
+}
+
 void OnPaint(HWND hwnd) {
     PAINTSTRUCT ps;
     HDC dc = BeginPaint(hwnd, &ps);
@@ -727,10 +736,7 @@ void OnPaint(HWND hwnd) {
     HDC mem = CreateCompatibleDC(dc);
     HBITMAP bmp = CreateCompatibleBitmap(dc, rc.right, rc.bottom);
     HGDIOBJ oldBmp = SelectObject(mem, bmp);
-    FillRect(mem, &rc, w.bg);
-    const float radius = static_cast<float>(Scale(8));
-    for (const RECT& card : w.cards)
-        if (card.bottom > card.top) FillRounded(mem, card, radius, ThemeCard(), ThemeCardBorder());
+    PaintBackground(mem, rc, w.cards);
     BitBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
     SelectObject(mem, oldBmp);
     DeleteObject(bmp);

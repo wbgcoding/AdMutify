@@ -367,6 +367,7 @@ SIZE Layout(Placement placement, int density) {
     const int hintH = premium ? std::max(rowH, hintLines * u + u * 2 / 3) : 0;
     ReleaseDC(w.hwnd, dc);
     int y = u / 3;
+    RowsShape shape;
 
     // Header, no card: the on/off switch indented like the card content (its track lines up with the radio buttons);
     // the three lines (status, counter number, caption) are centred in the space right of it.
@@ -431,6 +432,7 @@ SIZE Layout(Placement placement, int density) {
         Place(IDC_PREMIUM_SHOW, x0 + innerW - showW, y + (hintH - rowH) / 2, showW, rowH);
         y += hintH;
     }
+    shape.choicesTop = y;
     if (choices) {
         Place(IDC_MODE_MUTE, x0, y, innerW, muteH);
         y += muteH;
@@ -442,6 +444,8 @@ SIZE Layout(Placement placement, int density) {
         Place(IDC_PERCENT, x0 + lowerW, y, innerW - lowerW - valW, rowH);
         Place(IDC_PERCENT_VALUE, x0 + innerW - valW, y, valW, rowH);
         for (int id : {IDC_PERCENT, IDC_PERCENT_VALUE}) ShowRow(id, show);
+        shape.level = {x0 + lowerW, y, x0 + innerW, y + rowH};
+        shape.levelOn = show;
         if (choices) y += rowH;
     }
     if (choices) {
@@ -451,6 +455,7 @@ SIZE Layout(Placement placement, int density) {
     {
         // Source, path and volume exist only while the music radio is selected.
         const bool show = choices && MusicRowsShown();
+        shape.groups[0] = {y, 3 * rowH, show};
         placeCombo(indent, IDC_MUSIC_LABEL, IDC_MUSIC, musicLabelW, musicItemsW, rowH);
         for (int id : {IDC_MUSIC_LABEL, IDC_MUSIC}) ShowRow(id, show);
         if (show) y += rowH;
@@ -461,6 +466,7 @@ SIZE Layout(Placement placement, int density) {
         if (show) y += rowH;
         sliderRow(IDC_MUSIC_VOLUME_LABEL, IDC_MUSIC_VOLUME, IDC_MUSIC_VOLUME_VALUE, show, indent);
     }
+    shape.choicesHeight = y - shape.choicesTop;
     y += vpad;
     w.cards[0].bottom = y;
     y += cardGap;
@@ -474,6 +480,7 @@ SIZE Layout(Placement placement, int density) {
         const int boxRowH = std::max(rowH, comboHeight(comboId) + u / 3);
         placeCombo(0, labelId, comboId, labelW, itemsW, boxRowH);
         y += boxRowH;
+        if (level) shape.groups[1] = {y, rowH, MediaLevelShown()};
         if (level) sliderRow(IDC_MEDIA_PERCENT_LABEL, IDC_MEDIA_PERCENT, IDC_MEDIA_PERCENT_VALUE, MediaLevelShown(), 0);
         y += vpad;
         card.bottom = y;
@@ -553,16 +560,26 @@ SIZE Layout(Placement placement, int density) {
         g_tallCombos = density < kCompactDensity;
         SetComboHeights();
     }
+    shape.density = density;
+    shape.dpi = w.dpi;
+    shape.width = clientW;
+    shape.height = y;
+    shape.premium = premium;
+    shape.choices = choices;
+    const bool soft = BeginRows(shape, placement == Placement::KeepFit);
     ApplyPlan();
-    SetWindowPos(w.hwnd, nullptr, x, yy, winW, winH, SWP_NOZORDER | SWP_NOACTIVATE);
+    if (!soft) SetWindowPos(w.hwnd, nullptr, x, yy, winW, winH, SWP_NOZORDER | SWP_NOACTIVATE);
     // The cards are drawn by the window itself, below the controls.
     for (size_t i = 0; i < std::size(w.cards); ++i) {
         if (EqualRect(&w.shownCards[i], &w.cards[i])) continue;
         RECT changed{};
         UnionRect(&changed, &w.shownCards[i], &w.cards[i]);
         w.shownCards[i] = w.cards[i];
+        // The smoothed border reaches one pixel past the right and the bottom edge.
+        InflateRect(&changed, 1, 1);
         RedrawWindow(w.hwnd, &changed, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
     }
+    if (soft) RunRows();
     RedrawWindow(w.hwnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
     return SIZE{winW, winH};
 }

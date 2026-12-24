@@ -72,7 +72,7 @@ constexpr TipDef kTips[] = {
 };
 
 static HWND Make(const wchar_t* cls, int id, DWORD style) {
-    return CreateWindowExW(0, cls, L"", WS_CHILD | WS_VISIBLE | style, 0, 0, 10, 10, w.hwnd,
+    return CreateWindowExW(0, cls, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | style, 0, 0, 10, 10, w.hwnd,
                            reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
 }
 
@@ -677,6 +677,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             return 0;
         case WM_NCDESTROY:
             ClearMotions();
+            ForgetRows();
             // Fonts, brushes and icons go last, after the child windows that still use them are gone.
             if (w.iconSmall) DestroyIcon(w.iconSmall);
             if (w.iconBig) DestroyIcon(w.iconBig);

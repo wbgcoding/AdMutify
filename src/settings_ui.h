@@ -1,6 +1,7 @@
 #pragma once
 
-// Shared by the parts of the settings window (settings_window, settings_layout, settings_paint, settings_motion).
+// Shared by the parts of the settings window (settings_window, settings_layout, settings_paint, settings_motion,
+// settings_roll).
 
 #include <windows.h>
 #include <commctrl.h>
@@ -8,6 +9,7 @@
 #include <shobjidl.h>
 
 #include <algorithm>
+#include <functional>
 #include <string>
 
 namespace Gdiplus {
@@ -136,6 +138,32 @@ enum class Channel { Hover, Press, Check, Open, Count };
 
 enum class Placement { Center, KeepFit, Keep };
 
+// Rows that only exist with some choices: where they start, how tall they are, whether the layout has them.
+struct RowGroup {
+    int top = 0;
+    int height = 0;
+    bool open = false;
+};
+
+// What a layout looks like as far as its rows can roll open and shut.
+struct RowsShape {
+    int density = 0;
+    UINT dpi = 0;
+    // Client size.
+    int width = 0;
+    int height = 0;
+    bool premium = false;
+    // The ad choices show (always without Premium); all of them, music rows included, as one block.
+    bool choices = false;
+    int choicesTop = 0;
+    int choicesHeight = 0;
+    // The music rows and the video level row.
+    RowGroup groups[2];
+    // Slider and value of the ad level, beside its choice.
+    RECT level{};
+    bool levelOn = false;
+};
+
 // settings_window.cpp
 const wchar_t* ComboItemText(const ComboDef& def, size_t i);
 const ComboDef* ComboFor(int id);
@@ -159,10 +187,31 @@ float Motion(HWND ctl, Channel channel, bool on);
 const MotionText& TextMotion(HWND ctl);
 void SettleTexts();
 void ClearMotions();
+// Windows animations are on and the window can be seen.
+bool MotionAllowed();
 #ifdef ADMUTIFY_REVIEW
 // What the control shows right now; a text counts from 0 (first) to 1 (second), whichever way it changes.
 float MotionNow(HWND ctl, Channel channel);
 float TextMotionNow(HWND ctl, const std::wstring& second);
+#endif
+
+// settings_roll.cpp
+// Before the controls take their new places: true when the change to this layout is shown softly. RunRows then follows
+// once they stand, and the window reaches its new height by itself. Otherwise the caller sizes the window.
+bool BeginRows(const RowsShape& wanted, bool allowed);
+void RunRows();
+// Ends the motion at its final state.
+void FinishRows();
+// Drops the motion where it is.
+void ClearRows();
+// The window is gone.
+void ForgetRows();
+#ifdef ADMUTIFY_REVIEW
+bool RowsMoving();
+// Called with the last picture still covering the controls.
+void OnRowsHandOver(std::function<void()> look);
+// How far the ad level slider shows (0 to 1).
+float LevelRowNow();
 #endif
 
 // settings_paint.cpp
@@ -174,6 +223,8 @@ LRESULT CALLBACK StatusProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT
 LRESULT OnCustomDraw(NMCUSTOMDRAW* nm);
 void DrawButton(const DRAWITEMSTRUCT* di, bool accent);
 void DrawToggle(const DRAWITEMSTRUCT* di);
+// The window's own surface: background and cards.
+void PaintBackground(HDC dc, const RECT& rc, const RECT (&cards)[4]);
 void OnPaint(HWND hwnd);
 LRESULT OnCtlColor(HDC dc, HWND ctl);
 

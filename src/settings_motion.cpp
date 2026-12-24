@@ -27,7 +27,7 @@ static bool AnimationsOn() {
     return !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0) || on;
 }
 
-static bool MotionAllowed() { return IsWindowVisible(w.hwnd) && !IsIconic(w.hwnd) && !IsHighContrast() && AnimationsOn(); }
+bool MotionAllowed() { return IsWindowVisible(w.hwnd) && !IsIconic(w.hwnd) && !IsHighContrast() && AnimationsOn(); }
 
 // The number with the thousands separator of the window's language. roll: a new count rolls in like an odometer
 // (the old digit moves up and out, the new one comes up from below); otherwise it shows at once.
