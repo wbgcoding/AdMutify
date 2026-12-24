@@ -40,9 +40,7 @@ BOOL CALLBACK EnumProc(HWND hwnd, LPARAM param) {
 }  // namespace
 
 bool IsSpotifyProcessName(std::wstring_view imagePath) {
-    size_t slash = imagePath.find_last_of(L"\\/");
-    std::wstring_view file = slash == std::wstring_view::npos ? imagePath : imagePath.substr(slash + 1);
-    return EqualsNoCase(file, g_targetName);
+    return EqualsNoCase(FileNamePart(imagePath), g_targetName);
 }
 
 void SetTargetProcessName(const wchar_t* name) {
@@ -221,7 +219,9 @@ void SpotifyWatch::Rescan(bool full, bool windowsChanged) {
         }
     }
     if (full) {
-        // Initial state, or fallback after the main window went away.
+        // Initial state, or fallback after the main window went away. A killed process sends no destroy events, so a
+        // remembered handle may belong to another window by now.
+        rejected_.clear();
         std::vector<HWND> all;
         EnumWindows(&EnumProc, reinterpret_cast<LPARAM>(&all));
         for (HWND w : all) {

@@ -82,3 +82,25 @@ TEST(util_format_text_fits_any_length) {
     CHECK(text.size() == 5000 + 4);
     CHECK(text.front() == L'[' && text.substr(text.size() - 3) == L"] 7");
 }
+
+TEST(util_skip_bom_only_at_the_start) {
+    CHECK(SkipBom("\xEF\xBB\xBF" "a=1") == "a=1");
+    CHECK(SkipBom("\xEF\xBB\xBF") == "");
+    CHECK(SkipBom("a\xEF\xBB\xBF") == "a\xEF\xBB\xBF");
+    CHECK(SkipBom("\xEF\xBB") == "\xEF\xBB");
+    CHECK(SkipBom("") == "");
+}
+
+TEST(util_file_time_value_joins_both_halves) {
+    CHECK(FileTimeValue(FILETIME{0, 0}) == 0);
+    CHECK(FileTimeValue(FILETIME{5, 0}) == 5);
+    CHECK(FileTimeValue(FILETIME{0xFFFFFFFF, 2}) == 0x2FFFFFFFFULL);
+}
+
+TEST(util_file_name_part) {
+    CHECK(FileNamePart(L"C:\\a\\b.exe") == L"b.exe");
+    CHECK(FileNamePart(L"C:/a/b.exe") == L"b.exe");
+    CHECK(FileNamePart(L"b.exe") == L"b.exe");
+    CHECK(FileNamePart(L"C:\\a\\") == L"");
+    CHECK(FileNamePart(L"") == L"");
+}

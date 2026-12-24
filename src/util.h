@@ -30,6 +30,17 @@ inline std::string_view Trim(std::string_view s) {
     return s;
 }
 
+// Drops the UTF-8 byte order mark some editors put in front of a file.
+inline std::string_view SkipBom(std::string_view text) {
+    if (text.substr(0, 3) == "\xEF\xBB\xBF") text.remove_prefix(3);
+    return text;
+}
+
+// File time as one number of 100 ns ticks.
+inline ULONGLONG FileTimeValue(const FILETIME& ft) {
+    return (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+}
+
 // Strips white space at both ends of a title or name, no-break spaces included.
 inline std::wstring_view Trim(std::wstring_view s) {
     while (!s.empty() && std::iswspace(s.front())) s.remove_prefix(1);
@@ -59,15 +70,19 @@ inline std::wstring ExePath() {
     }
 }
 
+// Last part of a path, the whole text when it has no folder.
+inline std::wstring_view FileNamePart(std::wstring_view path) {
+    const size_t slash = path.find_last_of(L"\\/");
+    return slash == std::wstring_view::npos ? path : path.substr(slash + 1);
+}
+
 // File name of a process image (no folder), empty when it cannot be queried.
 inline std::wstring ImageFileName(HANDLE process) {
     // Long path aware: an image path may exceed MAX_PATH.
     std::wstring path(32768, L'\0');
     DWORD len = static_cast<DWORD>(path.size());
     if (!QueryFullProcessImageNameW(process, 0, path.data(), &len)) return {};
-    std::wstring_view p(path.data(), len);
-    size_t slash = p.find_last_of(L"\\/");
-    return std::wstring(slash == std::wstring_view::npos ? p : p.substr(slash + 1));
+    return std::wstring(FileNamePart(std::wstring_view(path.data(), len)));
 }
 
 inline std::wstring ExeNameOfPid(DWORD pid) {
