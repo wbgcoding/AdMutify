@@ -115,16 +115,16 @@ polish.RunningOtherSession=AdMutify nadal działa w sesji innego użytkownika. Z
 turkish.RunningOtherSession=AdMutify hâlâ başka bir kullanıcının oturumunda çalışıyor. Orada kapatın ve yeniden deneyin.
 japanese.RunningOtherSession=AdMutify は別のユーザーのセッションでまだ実行中です。そちらで終了して、もう一度お試しください。
 chinesesimplified.RunningOtherSession=AdMutify 仍在其他用户的会话中运行。请在那里将其关闭，然后重试。
-english.DeleteDataQuestion=Also delete AdMutify's settings and logs?%n%nFolder: %1
-german.DeleteDataQuestion=Auch die Einstellungen und Logs von AdMutify löschen?%n%nOrdner: %1
-spanish.DeleteDataQuestion=¿Eliminar también la configuración y los registros de AdMutify?%n%nCarpeta: %1
-brazilianportuguese.DeleteDataQuestion=Excluir também as configurações e os logs do AdMutify?%n%nPasta: %1
-italian.DeleteDataQuestion=Eliminare anche le impostazioni e i log di AdMutify?%n%nCartella: %1
-dutch.DeleteDataQuestion=Ook de instellingen en logboeken van AdMutify verwijderen?%n%nMap: %1
-polish.DeleteDataQuestion=Usunąć również ustawienia i dzienniki AdMutify?%n%nFolder: %1
-turkish.DeleteDataQuestion=AdMutify ayarları ve günlükleri de silinsin mi?%n%nKlasör: %1
-japanese.DeleteDataQuestion=AdMutify の設定とログも削除しますか?%n%nフォルダー: %1
-chinesesimplified.DeleteDataQuestion=是否同时删除 AdMutify 的设置和日志？%n%n文件夹: %1
+english.DeleteDataQuestion=Also delete AdMutify's settings and logs?%n%nFolders:%n%1
+german.DeleteDataQuestion=Auch die Einstellungen und Logs von AdMutify löschen?%n%nOrdner:%n%1
+spanish.DeleteDataQuestion=¿Eliminar también la configuración y los registros de AdMutify?%n%nCarpetas:%n%1
+brazilianportuguese.DeleteDataQuestion=Excluir também as configurações e os logs do AdMutify?%n%nPastas:%n%1
+italian.DeleteDataQuestion=Eliminare anche le impostazioni e i log di AdMutify?%n%nCartelle:%n%1
+dutch.DeleteDataQuestion=Ook de instellingen en logboeken van AdMutify verwijderen?%n%nMappen:%n%1
+polish.DeleteDataQuestion=Usunąć również ustawienia i dzienniki AdMutify?%n%nFoldery:%n%1
+turkish.DeleteDataQuestion=AdMutify ayarları ve günlükleri de silinsin mi?%n%nKlasörler:%n%1
+japanese.DeleteDataQuestion=AdMutify の設定とログも削除しますか?%n%nフォルダー:%n%1
+chinesesimplified.DeleteDataQuestion=是否同时删除 AdMutify 的设置和日志？%n%n文件夹:%n%1
 english.PortableFolderNotWritable=Portable installation needs a folder that can be written to without administrator rights. Choose another folder, for example one in your user folder or on a USB drive.
 german.PortableFolderNotWritable=Die portable Installation braucht einen Ordner, in den ohne Administratorrechte geschrieben werden kann. Wähle einen anderen Ordner, zum Beispiel in deinem Benutzerordner oder auf einem USB-Stick.
 spanish.PortableFolderNotWritable=La instalación portátil necesita una carpeta en la que se pueda escribir sin permisos de administrador. Elige otra carpeta, por ejemplo una de tu carpeta de usuario o de una unidad USB.
@@ -191,6 +191,8 @@ var
   InstalledVersion: String;
   PortableCheck: TNewCheckBox;
   PortableHint: TNewStaticText;
+  // The folder shown before the portable box was ticked, brought back when it is cleared.
+  NormalDir: String;
   DeleteUserData: Boolean;
   WasRunning: Boolean;
   UninstallStarted: Boolean;
@@ -300,7 +302,8 @@ begin
   end;
   if ReadUninstallValue('DisplayVersion', InstalledVersion) then
   begin
-    if CompareVersions(InstalledVersion, '{#AppVersion}') > 0 then
+    // A portable copy goes into its own folder and leaves the installed one alone.
+    if not IsPortableMode and (CompareVersions(InstalledVersion, '{#AppVersion}') > 0) then
     begin
       ShowUnlessSilent(FmtMessage(CustomMessage('DowngradeBlocked'), [InstalledVersion, '{#AppVersion}']));
       Result := False;
@@ -315,12 +318,13 @@ procedure PortableClick(Sender: TObject);
 begin
   if PortableCheck.Checked then
   begin
-    WizardForm.DirEdit.Text := ExtractFilePath(ExpandConstant('{srcexe}')) + 'AdMutify';
+    NormalDir := WizardForm.DirEdit.Text;
+    WizardForm.DirEdit.Text := GetDefaultDir('');
     WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
   end
   else
   begin
-    WizardForm.DirEdit.Text := ExpandConstant('{autopf}\AdMutify');
+    WizardForm.DirEdit.Text := NormalDir;
     WizardForm.NextButton.Caption := SetupMessage(msgButtonNext);
   end;
 end;
@@ -455,6 +459,8 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  I: Integer;
 begin
   Result := '';
   // A portable copy never goes into an installed folder. A silent setup has no folder page: it also needs a
@@ -472,9 +478,25 @@ begin
       Exit;
     end;
   end;
+  // A silent first portable installation replaces no file: a running copy elsewhere stays open.
+  if IsPortableMode and WizardSilent and not FileExists(ExpandConstant('{app}\AdMutify.exe')) then
+    Exit;
   WasRunning := CheckForMutexes(AppMutexName);
   if not CloseRunningApp then
+  begin
     Result := CustomMessage('CloseFailed');
+    Exit;
+  end;
+  // With a copy open here too, one in another session shows only now. The closed one may still be ending.
+  if not IsPortableMode then
+  begin
+    for I := 1 to 20 do
+    begin
+      if not RunningInOtherSession then Exit;
+      Sleep(100);
+    end;
+    Result := CustomMessage('RunningOtherSession');
+  end;
 end;
 
 procedure RepointAutostart;
@@ -496,9 +518,10 @@ begin
   // run on the installed copy's settings and autostart entry.
   if (CurStep = ssPostInstall) and IsPortableMode then
     SaveStringToFile(ExpandConstant('{app}\portable.txt'), 'Settings are stored next to AdMutify.exe.' + #13#10, False);
-  // A silent upgrade has no finish page to launch from, so bring back an instance that was running.
+  // A silent upgrade has no finish page to launch from, so bring back an instance that was running. --autostart keeps
+  // the tray icon hidden for those who chose that.
   if (CurStep = ssPostInstall) and WizardSilent and WasRunning then
-    ExecAsOriginalUser(ExpandConstant('{app}\AdMutify.exe'), '', '', SW_SHOWNORMAL, ewNoWait, Code);
+    ExecAsOriginalUser(ExpandConstant('{app}\AdMutify.exe'), '--autostart', '', SW_SHOWNORMAL, ewNoWait, Code);
   // Same entry as the app writes itself; a Task Manager "disabled" mark from an older install is cleared.
   if (CurStep = ssPostInstall) and OffersAutostart and WizardIsTaskSelected('autostart') then
   begin
@@ -530,8 +553,9 @@ begin
   end;
   DeleteUserData := False;
   if not UninstallSilent then
-    // The folder is named so an elevated uninstall shows which account's data it would delete.
-    DeleteUserData := MsgBox(FmtMessage(CustomMessage('DeleteDataQuestion'), [ExpandConstant('{userappdata}\AdMutify')]),
+    // The folders are named so an elevated uninstall shows which account's data it would delete.
+    DeleteUserData := MsgBox(FmtMessage(CustomMessage('DeleteDataQuestion'), [ExpandConstant('{userappdata}\AdMutify') + #13#10 +
+                                         ExpandConstant('{localappdata}\AdMutify')]),
                              mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 end;
 
@@ -545,7 +569,7 @@ begin
     UninstallStarted := True;
     // Only remove the autostart entry when it points at the exe being uninstalled, so a portable copy's
     // entry of the same name survives.
-    // A portable installation made by this setup uses its own value name.
+    // A copy in this folder that was made portable by hand (portable.txt) uses its own value name.
     for I := 0 to 1 do
     begin
       if I = 0 then RunName := 'AdMutify' else RunName := 'AdMutify Portable';
