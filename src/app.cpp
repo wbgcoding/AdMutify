@@ -1,5 +1,6 @@
 #include "app.h"
 
+#include <sddl.h>
 #include <shellapi.h>
 #include <windowsx.h>
 
@@ -563,6 +564,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             return 0;
         case WM_APP_SHOW:
+            if (g.closing) return 0;
             if (!g.trayReady) {
                 g.showRequested = true;
             } else {
@@ -677,7 +679,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_DWMCOLORIZATIONCOLORCHANGED: RefreshThemeCache(); break;
         case WM_QUERYENDSESSION: return TRUE;
         case WM_ENDSESSION:
-            if (wParam) Shutdown(true);
+            if (!wParam) return 0;
+            // An installer that needs the files closes only this app: a normal exit, which also resumes a Spotify paused
+            // by AdMutify.
+            if ((lParam & ENDSESSION_CLOSEAPP) && !(lParam & ENDSESSION_LOGOFF))
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            else
+                Shutdown(true);
             return 0;
         case WM_CLOSE:
             // The open music picker runs its own message loop on COM: shutting down under it would tear COM down
@@ -781,6 +789,8 @@ void ApplyCommit(const Settings& requested, bool replaceAll) {
     // The box is modal to the settings window when it is open, so it cannot start another change meanwhile.
     // One change shows at most one error box: a failed re-read above already told the user.
     if (!SaveSettings(s, &err) && !reported) ShowSaveError(owner, err, SettingsPath());
+    // A close or sign-out that arrived during a box has shut everything down already.
+    if (g.closing) return;
 
     if (s.enabled != old.enabled) Log("enabled=%d", s.enabled ? 1 : 0);
     if (old.hideTray && !s.hideTray && g.trayReady && !g.tray.Visible()) {
@@ -856,6 +866,18 @@ void StartRunning(HINSTANCE inst, const AppOptions& options, const LoadResult& l
 
 }  // namespace
 
+// Everyone may ask whether the mutex exists: the setup runs under another account than a copy in another session.
+// Asking for no more than that also lets a second session share the mutex of the first.
+static HANDLE CreateRunningMutex() {
+    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, FALSE};
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;0x100000;;;WD)",
+                                                              SDDL_REVISION_1, &sa.lpSecurityDescriptor, nullptr))
+        return nullptr;
+    HANDLE mutex = CreateMutexExW(&sa, L"Global\\AdMutify.Running", 0, SYNCHRONIZE);
+    LocalFree(sa.lpSecurityDescriptor);
+    return mutex;
+}
+
 int RunApp(HINSTANCE inst, const AppOptions& options) {
     g.options = options;
 
@@ -884,7 +906,7 @@ int RunApp(HINSTANCE inst, const AppOptions& options) {
     // Lets an all-users setup see a copy running in another user's session (the single-instance mutex is per
     // session). No ownership or single-instance meaning; a failure is ignored. A portable copy does not use the
     // installed files, so it must not block the setup.
-    HANDLE runningMutex = IsPortable() ? nullptr : CreateMutexW(nullptr, FALSE, L"Global\\AdMutify.Running");
+    HANDLE runningMutex = IsPortable() ? nullptr : CreateRunningMutex();
 
     // Only the instance that stays gets a crash handler and a log folder.
     InstallCrashHandler();

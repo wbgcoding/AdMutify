@@ -209,7 +209,7 @@ bool ApplyMenuAppMode(int mode) {
     return true;
 }
 
-void FinishMenu(HMENU menu) {
+static void FinishMenu(HMENU menu) {
     MENUINFO info{};
     info.cbSize = sizeof(info);
     info.fMask = MIM_STYLE | MIM_BACKGROUND;
@@ -338,6 +338,10 @@ void Tray::Hide() {
     if (!wantVisible_ && !visible_) return;
     wantVisible_ = false;
     KillTimer(hwnd_, retryTimer_);
+    RemoveIcon();
+}
+
+void Tray::RemoveIcon() {
     NOTIFYICONDATAW nid{};
     nid.cbSize = sizeof(nid);
     nid.hWnd = hwnd_;
@@ -350,12 +354,7 @@ void Tray::OnTaskbarCreated() {
     ReloadIcons();
     if (!wantVisible_) return;
     // The message can also arrive while the shell still holds the icon, so remove it before adding again.
-    NOTIFYICONDATAW nid{};
-    nid.cbSize = sizeof(nid);
-    nid.hWnd = hwnd_;
-    nid.uID = kTrayId;
-    Shell_NotifyIconW(NIM_DELETE, &nid);
-    visible_ = false;
+    RemoveIcon();
     retries_ = 0;
     AddOrRetry();
 }

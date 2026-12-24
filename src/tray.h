@@ -51,6 +51,7 @@ private:
     HICON IconFor(TrayIconKind kind) const;
     bool Add();
     void AddOrRetry();
+    void RemoveIcon();
 
     static constexpr UINT kAddRetryMs = 2000;
     static constexpr int kMaxAddRetries = 10;
