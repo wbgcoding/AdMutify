@@ -788,6 +788,21 @@ int RunToggleMotionTest(const std::wstring& outDir) {
     return failures ? 1 : 0;
 }
 
+// Puts the window into the free corner above all others, so nothing lies between it and the real mouse.
+bool ClearForMouse(HWND hwnd) {
+    SetWindowPos(hwnd, HWND_TOPMOST, 40, 40, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+    PumpFor(100);
+    for (int id : {IDC_ENABLED, IDC_MODE_MUTE, IDC_LANGUAGE, IDC_CLOSE}) {
+        RECT rc{};
+        GetWindowRect(GetDlgItem(hwnd, id), &rc);
+        HWND hit = WindowFromPoint({(rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2});
+        if (hit && GetAncestor(hit, GA_ROOT) == hwnd) continue;
+        Print("settings window is covered, nothing measured\n");
+        return false;
+    }
+    return true;
+}
+
 // One motion under test: how to send it there and back, and how far it is (0 to 1).
 struct MotionCase {
     std::string name;
@@ -851,6 +866,7 @@ int RunMotionTest(const std::wstring& outDir) {
         GetWindowRect(hwnd, &rc);
         SetCursorPos(rc.left + 4, rc.top + 4);
     };
+    expect(ClearForMouse(hwnd), "window free for the mouse");
     away();
     PumpFor(300);
 
@@ -1095,15 +1111,7 @@ int RunMouseThroughTest() {
     if (hwnd) {
         // Right behind the settings window, whichever of the two Windows put in front.
         if (behind) SetWindowPos(behind, hwnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        PumpFor(100);
-        RECT first{};
-        GetWindowRect(GetDlgItem(hwnd, IDC_MODE_MUTE), &first);
-        HWND hit = WindowFromPoint({first.left + 12, (first.top + first.bottom) / 2});
-        if (!hit || GetAncestor(hit, GA_ROOT) != hwnd) {
-            Print("settings window is covered, nothing measured\n");
-            ++failures;
-        }
+        if (!ClearForMouse(hwnd)) ++failures;
         int switched = 0;
         for (int i = 0; i < 24; ++i) {
             const int id = i % 3 == 0 ? IDC_MODE_LOWER : i % 3 == 1 ? IDC_MODE_MUSIC : IDC_MODE_MUTE;
