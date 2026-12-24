@@ -170,6 +170,45 @@ TEST(ad_music_playlist_remove_current) {
     CHECK(list.Empty());
 }
 
+TEST(ad_music_playlist_remove_reports_the_round_end) {
+    Playlist list;
+    list.Reset({L"a", L"b", L"c"}, false, 1);
+    CHECK(!list.RemoveCurrent());
+    list.Next();
+    CHECK(list.RemoveCurrent());
+    CHECK(list.Current() == L"b");
+    // Nothing left also ends the round.
+    CHECK(list.RemoveCurrent());
+    CHECK(list.Empty());
+    CHECK(!list.RemoveCurrent());
+}
+
+TEST(ad_music_playlist_avoid_start_loses_no_track) {
+    const std::vector<std::wstring> files{L"a", L"b", L"c", L"d"};
+    for (uint32_t seed = 1; seed <= 40; ++seed) {
+        Playlist list;
+        list.Reset(files, true, seed);
+        const std::wstring last = list.Current();
+        list.AvoidStart(last);
+        CHECK(list.Current() != last);
+        std::vector<std::wstring> heard;
+        do heard.push_back(list.Current());
+        while (!list.Next());
+        std::sort(heard.begin(), heard.end());
+        CHECK(heard == files);
+    }
+    // Another first track stays, and a single track cannot be avoided.
+    Playlist list;
+    list.Reset(files, false, 1);
+    list.AvoidStart(L"c");
+    CHECK(list.Current() == L"a");
+    list.AvoidStart(L"a");
+    CHECK(list.Current() == L"b");
+    list.Reset({L"only"}, true, 1);
+    list.AvoidStart(L"only");
+    CHECK(list.Current() == L"only");
+}
+
 TEST(ad_music_scan_folder) {
     const std::wstring root = MusicRoot();
     RemoveTree(root);

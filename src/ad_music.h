@@ -39,8 +39,10 @@ public:
     const std::wstring& Current() const;
     // Moves to the next track; true when a round just ended (the folder is worth scanning again).
     bool Next();
-    // Drops the current track (it failed to play); the next one becomes current.
-    void RemoveCurrent();
+    // Drops the current track (it failed to play); the next one becomes current. True when that ended the round.
+    bool RemoveCurrent();
+    // Keeps a new round from starting with this track (it was just heard). Shuffled, it comes up later instead.
+    void AvoidStart(const std::wstring& path);
 
 private:
     void Shuffle();

@@ -132,11 +132,19 @@ void Playlist::StartRound() {
     }
 }
 
-void Playlist::RemoveCurrent() {
-    if (order_.empty()) return;
+void Playlist::AvoidStart(const std::wstring& path) {
+    if (order_.size() < 2 || Current() != path) return;
+    if (shuffle_) std::swap(order_[0], order_[1 + rng_ % (order_.size() - 1)]);
+    else Next();
+}
+
+bool Playlist::RemoveCurrent() {
+    if (order_.empty()) return false;
     order_.erase(order_.begin() + static_cast<ptrdiff_t>(pos_));
     // The failed track ended the round: the next round gets a fresh order like any other round end.
-    if (pos_ >= order_.size()) StartRound();
+    if (pos_ < order_.size()) return false;
+    StartRound();
+    return true;
 }
 
 void Playlist::Shuffle() {
@@ -250,6 +258,8 @@ struct AdMusicPlayer::Impl {
     bool scanForRound = false;
     bool haveNextRound = false;
     std::vector<std::wstring> nextRound;
+    // The last track that really played, so a new round does not start with it again.
+    std::wstring lastHeard;
 
     void StartScan(bool forRound) {
         if (scanning || !hwnd) return;
@@ -406,10 +416,23 @@ struct AdMusicPlayer::Impl {
         fade = 0;
     }
 
+    // A round is over: files added to the folder meanwhile join the next one. The folder read at the last round end
+    // is used now, and a new read starts in the background for the round after.
+    void StartNextRound() {
+        if (haveNextRound) {
+            list.Reset(std::move(nextRound), mode == AdMusic::Shuffle, ShuffleSeed());
+            nextRound.clear();
+            haveNextRound = false;
+            list.AvoidStart(lastHeard);
+        }
+        StartScan(true);
+    }
+
     // The current track cannot be played: drop it and try the next one, up to a limit.
     void Fail() {
         resumeAt = 0;
-        list.RemoveCurrent();
+        const bool roundOver = list.RemoveCurrent();
+        if (!list.Empty() && roundOver && mode != AdMusic::File) StartNextRound();
         if (list.Empty()) {
             // A round read ahead holds the same dead tracks: the folder is read again instead.
             listLoaded = false;
@@ -503,6 +526,7 @@ void AdMusicPlayer::OnEvent(WPARAM wParam, LPARAM lParam) {
             }
             m.loaded = true;
             m.errors = 0;
+            m.lastHeard = m.list.Current();
             if (!m.active) {
                 // The ad ended while the file was opening.
                 m.ReleaseEngine(true);
@@ -517,18 +541,7 @@ void AdMusicPlayer::OnEvent(WPARAM wParam, LPARAM lParam) {
         case MF_MEDIA_ENGINE_EVENT_ENDED:
         {
             m.resumeAt = 0;
-            const std::wstring last = m.list.Current();
-            if (m.list.Next() && m.mode != AdMusic::File) {
-                // A round is over: files added to the folder meanwhile join the next one. The folder read at the
-                // last round end is used now, and a new read starts in the background for the round after.
-                if (m.haveNextRound) {
-                    m.list.Reset(std::move(m.nextRound), m.mode == AdMusic::Shuffle, ShuffleSeed());
-                    m.nextRound.clear();
-                    m.haveNextRound = false;
-                    if (m.list.Size() > 1 && m.list.Current() == last) m.list.Next();
-                }
-                m.StartScan(true);
-            }
+            if (m.list.Next() && m.mode != AdMusic::File) m.StartNextRound();
             if (!m.active) {
                 // The track ended while the music faded out after the ad: no next one is opened.
                 m.ReleaseEngine(false);
