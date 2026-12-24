@@ -513,15 +513,26 @@ struct AudioControl::Impl {
 
     // Writes applied entries plus pending records; no records left means no file. A failed write is logged once per
     // streak; the caller goes on (the crash slots still cover a crash), only a kill would lose the record.
-    bool WriteState() {
+    // extra: records that belong into this one write only, after all others.
+    bool WriteState(const std::vector<SavedSession>& extra = {}) {
         std::vector<SavedSession> list;
         for (auto& e : entries)
             if (e->applied) list.push_back(Saved(*e));
-        for (const SavedSession& p : pending) list.push_back(p);
         // Nothing of our own to save: the unread records stay for the next try.
-        if (stateUnread && list.empty()) return true;
+        if (stateUnread && list.empty() && pending.empty() && extra.empty()) return true;
         std::wstring path = StatePath();
         SetStatePath(path);
+        if (stateUnread) {
+            const unsigned long readErr = TakeOverUnread(path);
+            if (readErr != 0) {
+                // Still locked: replacing it now would lose the old values it holds.
+                if (!stateWriteFailing) Log("state_write_skipped err=%lu", readErr);
+                stateWriteFailing = true;
+                return false;
+            }
+        }
+        for (const SavedSession& p : pending) list.push_back(p);
+        list.insert(list.end(), extra.begin(), extra.end());
         bool ok = true;
         unsigned long err = 0;
         if (list.empty()) {
@@ -533,8 +544,34 @@ struct AudioControl::Impl {
         } else ok = WriteFileAtomic(path, FormatStateFile(list), &err);
         if (!ok && !stateWriteFailing) Log("state_write_failed err=%lu", err);
         stateWriteFailing = !ok;
-        if (ok) stateUnread = false;
         return ok;
+    }
+
+    // Reads the file that was locked at start and keeps its records as pending. 0 = nothing unread is left.
+    unsigned long TakeOverUnread(const std::wstring& path) {
+        std::string text;
+        if (!ReadFileUtf8(path, text)) {
+            const unsigned long err = GetLastError();
+            if (err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND) return err ? err : ERROR_READ_FAULT;
+        } else {
+            std::vector<SavedSession> saved;
+            if (ParseStateFile(text, saved)) KeepRecords(saved, path);
+        }
+        stateUnread = false;
+        return 0;
+    }
+
+    void KeepRecords(std::vector<SavedSession>& saved, const std::wstring& path) {
+        // A file from before the saved time existed: the last write is the best guess for when the state was applied.
+        uint64_t fallbackAt = 0;
+        for (SavedSession& sv : saved) {
+            if (sv.savedAt == 0) {
+                if (fallbackAt == 0) fallbackAt = FileWriteUnix(path);
+                if (fallbackAt == 0) fallbackAt = NowUnix();
+                sv.savedAt = fallbackAt;
+            }
+            AddPending(sv);
+        }
     }
 
     void AddPending(const SavedSession& rec) {
@@ -979,10 +1016,9 @@ int AudioControl::SwitchMode(Mode mode, int percent) {
         ahead.emplace_back(e.get(), std::move(rec));
     }
     if (!ahead.empty()) {
-        const std::vector<SavedSession> before = impl_->pending;
-        for (auto& a : ahead) impl_->pending.push_back(a.second);
-        impl_->WriteState();
-        impl_->pending = before;
+        std::vector<SavedSession> extra;
+        for (auto& a : ahead) extra.push_back(a.second);
+        impl_->WriteState(extra);
         for (auto& [e, rec] : ahead) {
             const HRESULT hr = mode == Mode::Mute ? e->vol->SetMute(TRUE, &kAdMutifyEventContext)
                                                   : e->vol->SetMasterVolume(rec.appliedVolume, &kAdMutifyEventContext);
@@ -1103,17 +1139,7 @@ int AudioControl::LoadStateFile(bool* fileIgnored, int tries) {
         else DeleteFileW(path.c_str());
         return 0;
     }
-    // A file from before the saved time existed: the last write is the best guess for when the state was applied.
-    uint64_t fallbackAt = 0;
-    for (SavedSession& sv : saved) {
-        if (sv.savedAt != 0) continue;
-        if (fallbackAt == 0) {
-            fallbackAt = FileWriteUnix(path);
-            if (fallbackAt == 0) fallbackAt = NowUnix();
-        }
-        sv.savedAt = fallbackAt;
-    }
-    for (const SavedSession& sv : saved) impl_->AddPending(sv);
+    impl_->KeepRecords(saved, path);
     return impl_->ResolvePending(true);
 }
 

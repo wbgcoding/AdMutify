@@ -9,9 +9,12 @@
 
 #include <atomic>
 #include <cstdio>
+#include <string>
+#include <vector>
 
 #include "app_messages.h"
 #include "audio_control.h"
+#include "settings.h"
 #include "spotify_watch.h"
 #include "test.h"
 
@@ -305,6 +308,63 @@ TEST(audio_forget_user_changes_lets_the_next_reaction_apply) {
             s.vol->GetMasterVolume(&v);
             CHECK(v > 0.59f && v < 0.61f);
             s.vol->SetMasterVolume(1.0f, nullptr);
+        }
+        ac.Shutdown();
+    }
+    SetTargetProcessName(L"Spotify.exe");
+}
+
+TEST(audio_unread_state_file_is_never_overwritten) {
+    if (GetEnvironmentVariableW(L"CI", nullptr, 0) != 0) {
+        std::printf("note: CI run, unread state file check skipped\n");
+        return;
+    }
+    SetTargetProcessName(OwnExeName());
+    {
+        AudioControl ac;
+        CHECK(ac.Init(nullptr));
+        SilentStream s;
+        CHECK(s.ok);
+        if (s.ok) {
+            s.vol->SetMute(FALSE, nullptr);
+            const std::wstring path = StatePath();
+            EnsureDirectory(DataDir());
+            SavedSession rec;
+            rec.deviceId = L"no-such-device";
+            rec.instanceId = L"i";
+            rec.sessionId = L"s";
+            FILETIME ft;
+            GetSystemTimeAsFileTime(&ft);
+            rec.savedAt = UnixFromFileTimeTicks((static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime);
+            CHECK(WriteFileAtomic(path, FormatStateFile({rec})));
+            // Readers are locked out, a replace would still go through: that is how the old record got lost.
+            HANDLE lock = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+            CHECK(lock != INVALID_HANDLE_VALUE);
+            CHECK(ac.RestoreFromStateFile() == 0);
+            CHECK(ac.Apply(Mode::Mute, 20) >= 1);
+            CHECK(s.Muted());
+            CloseHandle(lock);
+            std::string text;
+            std::vector<SavedSession> saved;
+            CHECK(ReadFileUtf8(path, text));
+            CHECK(ParseStateFile(text, saved));
+            CHECK(saved.size() == 1 && saved[0].deviceId == rec.deviceId);
+
+            // The next write takes the old record over instead of dropping it.
+            CHECK(ac.SwitchMode(Mode::Lower, 20) >= 1);
+            CHECK(ac.PendingCount() == 1);
+            saved.clear();
+            CHECK(ReadFileUtf8(path, text));
+            CHECK(ParseStateFile(text, saved));
+            CHECK(saved.size() >= 2);
+            CHECK(ac.Restore() >= 1);
+            CHECK(!s.Muted());
+            CHECK(ac.PendingCount() == 1);
+            saved.clear();
+            CHECK(ReadFileUtf8(path, text));
+            CHECK(ParseStateFile(text, saved));
+            CHECK(saved.size() == 1 && saved[0].deviceId == rec.deviceId);
+            DeleteFileW(path.c_str());
         }
         ac.Shutdown();
     }
