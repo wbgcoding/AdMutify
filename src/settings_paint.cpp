@@ -19,7 +19,8 @@ namespace settings_ui {
 static Gdiplus::Color ToColor(COLORREF c) { return Gdiplus::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)); }
 
 static void RoundedPath(Gdiplus::GraphicsPath& path, Gdiplus::RectF r, float radius) {
-    const float d = radius * 2;
+    // A larger radius than half the shape would leave spikes at its round ends.
+    const float d = (std::min)({radius * 2, r.Width, r.Height});
     path.AddArc(r.X, r.Y, d, d, 180, 90);
     path.AddArc(r.X + r.Width - d, r.Y, d, d, 270, 90);
     path.AddArc(r.X + r.Width - d, r.Y + r.Height - d, d, d, 0, 90);

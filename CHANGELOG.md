@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows Keep
 - Screen readers name the on/off switch and the sliders.
 - Exiting from the tray menu also closes the note about a folder without music.
 - A crash report shown later carries the log lines of the run that crashed.
+- The focus frame around the on/off switch is round at its ends, without small spikes.
 - The ad counter no longer shows the new number for a moment before it rolls in.
 
 ## [1.4.0] - 2026-12-23
