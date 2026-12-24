@@ -15,6 +15,7 @@
 #include <mutex>
 #include <vector>
 
+#include "ad_detector.h"
 #include "audio_control.h"
 #include "settings.h"
 #include "strings.h"
@@ -57,10 +58,14 @@ std::wstring LogFilePath(int index) {
 }
 
 void RotateLogs() {
-    // Keeps admutify.log plus .1 to .3.
+    // Keeps admutify.log plus .1 to .3. The full log moves away first: while another program holds it, the older ones
+    // must not shift out one by one.
+    const std::wstring moved = LogFilePath(0) + L".new";
+    if (!MoveFileExW(LogFilePath(0).c_str(), moved.c_str(), MOVEFILE_REPLACE_EXISTING)) return;
     DeleteFileW(LogFilePath(kLogFiles - 1).c_str());
-    for (int i = kLogFiles - 2; i >= 0; --i)
+    for (int i = kLogFiles - 2; i >= 1; --i)
         MoveFileExW(LogFilePath(i).c_str(), LogFilePath(i + 1).c_str(), MOVEFILE_REPLACE_EXISTING);
+    MoveFileExW(moved.c_str(), LogFilePath(1).c_str(), MOVEFILE_REPLACE_EXISTING);
 }
 
 std::wstring CrashFlagPath() { return LogDir() + L"\\crashed.flag"; }
@@ -142,10 +147,10 @@ void WriteCrashFlag(bool restored) {
 // so it fits the heap-free crash path (SendMessage could hang on a busy Spotify).
 void ResumeSpotifyUnsafe() {
     if (HWND spotify = g_resumeWindow.exchange(nullptr)) {
-        // A track title ("artist - song") means the user already started playing again: no toggle then.
+        // Only a paused Spotify shows its plain name; any other title means the user already started playing again.
         wchar_t title[256] = {};
         GetWindowTextW(spotify, title, static_cast<int>(std::size(title)));
-        if (!wcsstr(title, L" - ")) PostMessageW(spotify, WM_APPCOMMAND, 0, MAKELPARAM(0, APPCOMMAND_MEDIA_PLAY_PAUSE));
+        if (ClassifyTitle(title) == TitleKind::IdleOrAd) PostMessageW(spotify, WM_APPCOMMAND, 0, MAKELPARAM(0, APPCOMMAND_MEDIA_PLAY_PAUSE));
     }
 }
 

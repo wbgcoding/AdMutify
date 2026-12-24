@@ -40,6 +40,32 @@ TEST(log_rollover_keeps_four_files) {
     CleanLogs();
 }
 
+// Another program that holds the full log blocks only this rollover; the older logs stay as they are.
+TEST(log_rollover_keeps_old_logs_while_the_log_is_held) {
+    CleanLogs();
+    const std::wstring base = LogDir() + L"\\admutify.log";
+    EnsureDirectory(LogDir());
+    CHECK(WriteFileAtomic(base, std::string(1100, 'x') + "\r\n"));
+    CHECK(WriteFileAtomic(base + L".1", "one"));
+    CHECK(WriteFileAtomic(base + L".3", "three"));
+    HANDLE held = CreateFileW(base.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(held != INVALID_HANDLE_VALUE);
+    SetLogLimitForTests(1024);
+    Log("first");
+    Log("second");
+    std::string data;
+    CHECK(ReadFileUtf8(base + L".1", data) && data == "one");
+    CHECK(ReadFileUtf8(base + L".3", data) && data == "three");
+    CHECK(LastLogLines(5).find("second") != std::string::npos);
+    CloseHandle(held);
+    Log("third");
+    SetLogLimitForTests(0);
+    CHECK(ReadFileUtf8(base + L".2", data) && data == "one");
+    CHECK(ReadFileUtf8(base + L".1", data) && data.find("second") != std::string::npos);
+    CHECK(ReadFileUtf8(base, data) && data.find("third") != std::string::npos);
+    CleanLogs();
+}
+
 TEST(log_last_lines) {
     CleanLogs();
     for (int i = 0; i < 80; ++i) Log("line %d", i);
