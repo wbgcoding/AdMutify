@@ -29,7 +29,7 @@ AdMutify is a tiny Windows tray tool that mutes the Spotify desktop app while an
 - Ten languages: English, German (Deutsch), Spanish (Español), Portuguese (Português, Brasil), Italian (Italiano), Dutch (Nederlands), Polish (Polski), Turkish (Türkçe), Japanese (日本語) and Simplified Chinese (简体中文). By default AdMutify follows the Windows display language; the installer speaks the same languages.
 - Light and dark mode, Windows 11 style with rounded corners.
 - Old log files and crash reports are removed automatically after 30 days.
-- Lightweight: a single small executable, about 3 MB of memory, no background polling unless the video option is on.
+- Lightweight: a single small executable, about 3 MB of memory, hardly any background work unless the video option is on.
 
 ## Download
 
