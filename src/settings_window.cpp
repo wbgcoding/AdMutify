@@ -207,6 +207,7 @@ static void UpdateMusicPath() {
     if (w.tip) {
         TTTOOLINFOW ti{};
         ti.cbSize = sizeof(ti);
+        ti.uFlags = TTF_IDISHWND;
         ti.hwnd = w.hwnd;
         ti.uId = reinterpret_cast<UINT_PTR>(Ctl(IDC_MUSIC_PATH));
         ti.lpszText = const_cast<wchar_t*>(none ? L"" : s.adMusicPath.c_str());
@@ -252,6 +253,7 @@ static void ApplyTexts() {
         for (const TipDef& tip : kTips) {
             TTTOOLINFOW ti{};
             ti.cbSize = sizeof(ti);
+            ti.uFlags = TTF_IDISHWND;
             ti.hwnd = w.hwnd;
             ti.uId = reinterpret_cast<UINT_PTR>(Ctl(tip.id));
             ti.lpszText = const_cast<wchar_t*>(Str(tip.text));
