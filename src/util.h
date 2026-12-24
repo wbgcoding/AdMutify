@@ -30,6 +30,13 @@ inline std::string_view Trim(std::string_view s) {
     return s;
 }
 
+// Strips white space at both ends of a title or name, no-break spaces included.
+inline std::wstring_view Trim(std::wstring_view s) {
+    while (!s.empty() && std::iswspace(s.front())) s.remove_prefix(1);
+    while (!s.empty() && std::iswspace(s.back())) s.remove_suffix(1);
+    return s;
+}
+
 inline bool EqualsNoCase(std::wstring_view a, std::wstring_view b) {
     if (a.size() != b.size()) return false;
     for (size_t i = 0; i < a.size(); ++i)

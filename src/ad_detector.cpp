@@ -2,16 +2,6 @@
 
 #include "util.h"
 
-namespace {
-
-std::wstring_view Trim(std::wstring_view s) {
-    while (!s.empty() && (s.front() == L' ' || s.front() == L'\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == L' ' || s.back() == L'\t')) s.remove_suffix(1);
-    return s;
-}
-
-}  // namespace
-
 TitleKind ClassifyTitle(std::wstring_view title) {
     title = Trim(title);
     if (title.empty()) return TitleKind::NoSpotify;

@@ -6,18 +6,8 @@
 #include "settings.h"
 #include "util.h"
 
-namespace {
-
-std::wstring_view TrimTitle(std::wstring_view s) {
-    while (!s.empty() && (s.front() == L' ' || s.front() == L'\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == L' ' || s.back() == L'\t')) s.remove_suffix(1);
-    return s;
-}
-
-}  // namespace
-
 SpotifyPlan PlanFromTitle(std::wstring_view title) {
-    title = TrimTitle(title);
+    title = Trim(title);
     if (title == L"Spotify Premium") return SpotifyPlan::Premium;
     if (title == L"Spotify Free" || EqualsNoCase(title, L"Advertisement")) return SpotifyPlan::Free;
     return SpotifyPlan::Unknown;
@@ -30,7 +20,7 @@ TitleKind KindForPlan(TitleKind kind, SpotifyPlan plan) {
 bool PlainTitleMayBeAd(SpotifyPlan plan) { return plan != SpotifyPlan::Premium; }
 
 bool PremiumAdWatch::Observe(bool adEvidence, std::wstring_view title, uint64_t now) {
-    title = TrimTitle(title);
+    title = Trim(title);
     if (!adEvidence || title == lastCounted_) return count_ >= kPremiumAdEvidence;
     bool hasWord = false;
     for (wchar_t c : title) hasWord = hasWord || IsCharAlphaNumericW(c);

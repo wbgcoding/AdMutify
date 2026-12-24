@@ -15,13 +15,6 @@
 
 namespace {
 
-std::wstring Trim(std::wstring_view s) {
-    size_t b = 0, e = s.size();
-    while (b < e && std::iswspace(s[b])) ++b;
-    while (e > b && std::iswspace(s[e - 1])) --e;
-    return std::wstring(s.substr(b, e - b));
-}
-
 bool ContainsNoCase(std::wstring_view hay, std::wstring_view needle) {
     if (needle.empty() || hay.size() < needle.size()) return false;
     for (size_t i = 0; i + needle.size() <= hay.size(); ++i)
@@ -31,7 +24,7 @@ bool ContainsNoCase(std::wstring_view hay, std::wstring_view needle) {
 
 // Spotify shows a bare dash as the window title of an unnamed spot; no song or episode is titled like that.
 bool IsDashOnly(std::wstring_view title) {
-    const std::wstring t = Trim(title);
+    const std::wstring_view t = Trim(title);
     if (t.empty()) return false;
     for (wchar_t c : t)
         if (c != L'-' && c != L'\x2013' && c != L'\x2014') return false;
@@ -49,11 +42,11 @@ bool TrackMatchesTitle(const MediaTrack& t, std::wstring_view windowTitle) {
     if (!t.valid || t.title.empty()) return false;
     // Spotify keeps stray spaces in session fields (a spot titled "Good Food für deinen Alltag " in both places);
     // comparing them untrimmed held such an ad audible for the whole settle time.
-    const std::wstring title = Trim(windowTitle);
-    const std::wstring trackTitle = Trim(t.title);
+    const std::wstring_view title = Trim(windowTitle);
+    const std::wstring trackTitle(Trim(t.title));
     if (trackTitle.empty()) return false;
     if (title == trackTitle) return true;
-    const std::wstring artist = Trim(t.artist);
+    const std::wstring artist(Trim(t.artist));
     return !artist.empty() && title == artist + L" - " + trackTitle;
 }
 
