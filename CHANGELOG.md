@@ -29,6 +29,12 @@ All notable changes to this project are documented here. The format follows Keep
 - An update without questions keeps the tray icon hidden if you chose that, and a portable installation next to a newer installed version is no longer refused.
 - The uninstaller names both folders it would delete: settings and logs.
 - No faint line of a card's old border stays behind when rows appear or disappear.
+- Spotify gets its volume back at the next start even if AdMutify crashes in the short moment between muting and lowering.
+- Unmuting Spotify by hand in the moment AdMutify switches from muting to lowering no longer leaves it quieter than before.
+- Song and ad details from Windows come back by themselves after the Windows media service was restarted.
+- A podcast you started again yourself is no longer paused if AdMutify crashes.
+- Older log files are kept while another program holds the current one open.
+- If the setup or the uninstaller stops because AdMutify runs in another user's session, nothing is changed; the setup starts the copy it had closed again.
 
 ## [1.4.0] - 2026-12-23
 
