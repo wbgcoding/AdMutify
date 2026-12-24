@@ -211,7 +211,7 @@ TEST_INTEGRATION(audio_changes_stop_while_crash_in_progress) {
 }
 
 TEST_INTEGRATION(audio_content_poll_smoke) {
-    // Smoke run: what the host plays decides the result, so only the shape of the answer is checked.
+    // What the host plays decides the answer, so this only shows that asking is safe and leaves no old name behind.
     SetTargetProcessName(L"AdMutifyNoSuchProcess.exe");
     {
         AudioControl ac;
@@ -221,7 +221,7 @@ TEST_INTEGRATION(audio_content_poll_smoke) {
             exe = L"stale";
             const bool playing = ac.IsContentSoundPlaying(&exe);
             // A name is only reported for sound that plays; it is never left over from an earlier call.
-            CHECK(playing ? !exe.empty() && exe != L"stale" : true);
+            if (playing) CHECK(!exe.empty() && exe != L"stale");
         }
         CHECK(!ac.HasAppliedSessions());
         ac.Shutdown();
@@ -230,7 +230,7 @@ TEST_INTEGRATION(audio_content_poll_smoke) {
     SetTargetProcessName(L"Spotify.exe");
 }
 
-TEST(audio_state_file_newer_version_is_kept) {
+TEST_INTEGRATION(audio_state_file_newer_version_is_kept) {
     std::vector<SavedSession> out;
     bool newer = false;
     CHECK(!ParseStateFile("version=3\r\nsession=a|b|c|m|1|0.5|0.5\r\n", out, &newer));
@@ -261,7 +261,7 @@ TEST(audio_state_file_newer_version_is_kept) {
     SetTargetProcessName(L"Spotify.exe");
 }
 
-TEST(audio_state_file_locked_at_start_is_read_later) {
+TEST_INTEGRATION(audio_state_file_locked_at_start_is_read_later) {
     SetTargetProcessName(L"AdMutifyNoSuchProcess.exe");
     {
         AudioControl ac;

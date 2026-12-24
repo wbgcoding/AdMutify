@@ -7,7 +7,9 @@
 #include <mmdeviceapi.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -67,7 +69,8 @@ struct SilentStream {
     ComPtr<IAudioSessionControl> ctrl;
     bool ok = false;
 
-    SilentStream() {
+    // A level above 0 fills the stream with that constant sample: the meter sees it, nobody hears it.
+    explicit SilentStream(float level = 0.0f) {
         ComPtr<IMMDeviceEnumerator> en;
         ComPtr<IMMDevice> dev;
         if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&en)))) return;
@@ -76,13 +79,19 @@ struct SilentStream {
         WAVEFORMATEX* fmt = nullptr;
         if (FAILED(client->GetMixFormat(&fmt))) return;
         const HRESULT init = client->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 10000000, 0, fmt, nullptr);
+        const UINT32 channels = fmt->nChannels;
+        const bool isFloat = fmt->wBitsPerSample == 32;
         CoTaskMemFree(fmt);
         if (FAILED(init)) return;
         ComPtr<IAudioRenderClient> render;
         UINT32 frames = 0;
         BYTE* data = nullptr;
         if (FAILED(client->GetBufferSize(&frames)) || FAILED(client->GetService(IID_PPV_ARGS(&render)))) return;
-        if (SUCCEEDED(render->GetBuffer(frames, &data))) render->ReleaseBuffer(frames, AUDCLNT_BUFFERFLAGS_SILENT);
+        if (SUCCEEDED(render->GetBuffer(frames, &data))) {
+            const bool constant = level > 0.0f && isFloat;
+            if (constant) std::fill_n(reinterpret_cast<float*>(data), static_cast<size_t>(frames) * channels, level);
+            render->ReleaseBuffer(frames, constant ? 0 : AUDCLNT_BUFFERFLAGS_SILENT);
+        }
         if (FAILED(client->GetService(IID_PPV_ARGS(&vol))) || FAILED(client->GetService(IID_PPV_ARGS(&ctrl)))) return;
         ok = SUCCEEDED(client->Start());
     }
@@ -93,6 +102,10 @@ struct SilentStream {
     bool Muted() {
         BOOL m = FALSE;
         return SUCCEEDED(vol->GetMute(&m)) && m == TRUE;
+    }
+    bool VolumeIs(float expected) {
+        float v = -1.0f;
+        return SUCCEEDED(vol->GetMasterVolume(&v)) && std::fabs(v - expected) < 0.005f;
     }
 };
 
@@ -144,6 +157,38 @@ wchar_t* OwnExeName() {
     wchar_t* slash = wcsrchr(path, L'\\');
     return slash ? slash + 1 : path;
 }
+
+bool StateFileExists() { return GetFileAttributesW(StatePath().c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+// Runs the body with a real session of this process standing in for Spotify, starting unmuted at the given volume.
+template <typename Body>
+void WithLiveSession(float volume, Body body) {
+    // Hosted CI runners have no audio output device, so there is no session to change.
+    if (GetEnvironmentVariableW(L"CI", nullptr, 0) != 0) {
+        std::printf("note: CI run, real session check skipped\n");
+        return;
+    }
+    SetTargetProcessName(OwnExeName());
+    {
+        AudioControl ac;
+        CHECK(ac.Init(nullptr));
+        SilentStream s;
+        CHECK(s.ok);
+        if (s.ok) {
+            s.vol->SetMute(FALSE, nullptr);
+            s.vol->SetMasterVolume(volume, nullptr);
+            body(ac, s);
+            s.vol->SetMute(FALSE, nullptr);
+            s.vol->SetMasterVolume(1.0f, nullptr);
+        }
+        ac.Shutdown();
+        DeleteFileW(StatePath().c_str());
+    }
+    SetTargetProcessName(L"Spotify.exe");
+}
+
+bool g_switchCrashClean = true;
+ISimpleAudioVolume* g_switchVolume = nullptr;
 
 }  // namespace
 
@@ -369,4 +414,135 @@ TEST(audio_unread_state_file_is_never_overwritten) {
         ac.Shutdown();
     }
     SetTargetProcessName(L"Spotify.exe");
+}
+
+TEST(audio_crash_restore_brings_mute_and_volume_back) {
+    WithLiveSession(0.8f, [](AudioControl& ac, SilentStream& s) {
+        CHECK(ac.Apply(Mode::Mute, 20) >= 1);
+        CHECK(s.Muted());
+        CHECK(StateFileExists());
+        CHECK(RestoreAudioUnsafe());
+        CHECK(!s.Muted());
+        CHECK(!StateFileExists());
+        ac.Restore();
+
+        CHECK(ac.Apply(Mode::Lower, 20) >= 1);
+        CHECK(s.VolumeIs(0.16f));
+        CHECK(RestoreAudioUnsafe());
+        CHECK(s.VolumeIs(0.8f));
+        CHECK(!StateFileExists());
+        ac.Restore();
+    });
+    // Nothing active, nothing left behind.
+    CHECK(RestoreAudioUnsafe());
+}
+
+TEST(audio_crash_restore_keeps_a_user_change) {
+    WithLiveSession(0.8f, [](AudioControl& ac, SilentStream& s) {
+        CHECK(ac.Apply(Mode::Lower, 20) >= 1);
+        s.vol->SetMasterVolume(0.5f, nullptr);
+        RestoreAudioUnsafe();
+        CHECK(s.VolumeIs(0.5f));
+        ac.Restore();
+        CHECK(s.VolumeIs(0.5f));
+    });
+}
+
+// Between the two halves of a mode switch only the state file knows every change, so a crash there must leave it.
+TEST(audio_crash_during_mode_switch_keeps_the_state_file) {
+    WithLiveSession(0.8f, [](AudioControl& ac, SilentStream& s) {
+        CHECK(ac.Apply(Mode::Lower, 20) >= 1);
+        g_switchCrashClean = true;
+        SetSwitchHookForTests([] {
+            g_switchCrashClean = RestoreAudioUnsafe();
+            CHECK(StateFileExists());
+        });
+        ac.SwitchMode(Mode::Mute, 20);
+        SetSwitchHookForTests(nullptr);
+        CHECK(!g_switchCrashClean);
+        ac.Restore();
+        CHECK(!s.Muted());
+        CHECK(s.VolumeIs(0.8f));
+
+        // Outside a switch the crash path cleans up again.
+        CHECK(ac.Apply(Mode::Mute, 20) >= 1);
+        CHECK(RestoreAudioUnsafe());
+        ac.Restore();
+    });
+}
+
+// The volume was already lowered for the new mode when the user unmuted: their unmute stays, the lowered volume must not.
+TEST(audio_user_change_during_mode_switch_gets_the_volume_back) {
+    WithLiveSession(0.8f, [](AudioControl& ac, SilentStream& s) {
+        CHECK(ac.Apply(Mode::Mute, 20) >= 1);
+        g_switchVolume = s.vol.Get();
+        SetSwitchHookForTests([] { g_switchVolume->SetMute(FALSE, nullptr); });
+        ac.SwitchMode(Mode::Lower, 20);
+        SetSwitchHookForTests(nullptr);
+        g_switchVolume = nullptr;
+        CHECK(!s.Muted());
+        CHECK(s.VolumeIs(0.8f));
+        CHECK(ac.PendingCount() == 0);
+        ac.Restore();
+        CHECK(s.VolumeIs(0.8f));
+    });
+}
+
+TEST(audio_next_start_restores_what_a_killed_run_left) {
+    for (Mode mode : {Mode::Mute, Mode::Lower}) {
+        WithLiveSession(0.8f, [mode](AudioControl& ac, SilentStream& s) {
+            {
+                AudioControl killed;
+                CHECK(killed.Init(nullptr));
+                CHECK(killed.Apply(mode, 20) >= 1);
+                // Goes without a restore, like a process that was ended from outside.
+                killed.Shutdown();
+            }
+            CHECK(StateFileExists());
+            CHECK(mode == Mode::Mute ? s.Muted() : s.VolumeIs(0.16f));
+            bool ignored = true;
+            CHECK(ac.RestoreFromStateFile(&ignored) >= 1);
+            CHECK(!ignored);
+            CHECK(!s.Muted());
+            CHECK(s.VolumeIs(0.8f));
+            CHECK(ac.PendingCount() == 0);
+            CHECK(!StateFileExists());
+        });
+    }
+}
+
+TEST(audio_change_level_moves_only_what_is_lowered) {
+    WithLiveSession(0.8f, [](AudioControl& ac, SilentStream& s) {
+        CHECK(ac.ChangeLevel(50) == 0);
+        CHECK(s.VolumeIs(0.8f));
+        const int held = ac.Apply(Mode::Lower, 20);
+        CHECK(held >= 1);
+        CHECK(ac.ChangeLevel(50) == held);
+        CHECK(s.VolumeIs(0.4f));
+        CHECK(ac.Restore() == held);
+        CHECK(s.VolumeIs(0.8f));
+
+        // A volume the user set by hand stays through a level change and the restore.
+        CHECK(ac.Apply(Mode::Lower, 20) == held);
+        s.vol->SetMasterVolume(0.6f, nullptr);
+        CHECK(ac.ChangeLevel(50) == held - 1);
+        CHECK(s.VolumeIs(0.6f));
+        ac.Restore();
+        CHECK(s.VolumeIs(0.6f));
+    });
+}
+
+TEST(audio_audible_needs_more_than_an_open_stream) {
+    WithLiveSession(1.0f, [](AudioControl& ac, SilentStream&) {
+        CHECK(ac.IsSpotifyAudioActive());
+        CHECK(!ac.IsSpotifyAudible());
+        SilentStream faint(0.003f);
+        CHECK(faint.ok);
+        bool audible = false;
+        for (int i = 0; i < 80 && !audible; ++i) {
+            audible = ac.IsSpotifyAudible();
+            if (!audible) Sleep(10);
+        }
+        CHECK(audible);
+    });
 }

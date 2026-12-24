@@ -10,6 +10,8 @@
 #include <atomic>
 #include <charconv>
 #include <cstdio>
+#include <memory>
+#include <mutex>
 
 #include "app_messages.h"
 #include "crash.h"
@@ -65,23 +67,18 @@ public:
     explicit SessionEvents(HWND hwnd) : hwnd_(hwnd) {}
 
     std::atomic<bool> userChanged{false};
-    // What AdMutify itself set while an ad is active; a foreign change only counts when it
-    // touches the property the current mode controls (mute in mute mode, volume in lower mode).
-    std::atomic<int> appliedMode{-1};
-    std::atomic<bool> expectedMute{false};
-    std::atomic<float> expectedVolume{1.0f};
-
     // keepUserFlag: a user change already seen stays on record (a level change on a live session).
     void Expect(Mode mode, bool mute, float volume, bool keepUserFlag = false) {
-        // A callback running meanwhile must not compare against half-updated values.
-        appliedMode = -1;
-        expectedMute = mute;
-        expectedVolume = volume;
+        std::lock_guard<std::mutex> lock(mutex_);
+        active_ = true;
+        mode_ = mode;
+        mute_ = mute;
+        volume_ = volume;
         if (!keepUserFlag) userChanged = false;
-        appliedMode = static_cast<int>(mode);
     }
     void Clear() {
-        appliedMode = -1;
+        std::lock_guard<std::mutex> lock(mutex_);
+        active_ = false;
         userChanged = false;
     }
 
@@ -106,12 +103,17 @@ public:
     STDMETHODIMP OnIconPathChanged(LPCWSTR, LPCGUID) override { return S_OK; }
     STDMETHODIMP OnSimpleVolumeChanged(float volume, BOOL mute, LPCGUID context) override {
         if (context && IsEqualGUID(*context, kAdMutifyEventContext)) return S_OK;
-        int mode = appliedMode;
-        if (mode < 0) return S_OK;
         // Every callback carries the full current state, so the latest one decides. A sticky flag kept a session
         // muted after the ad when something unmuted it and muted it again while the ad played.
-        const bool now = UserOverrode(static_cast<Mode>(mode), expectedMute, expectedVolume, mute != FALSE, volume);
-        if (userChanged.exchange(now) != now) {
+        bool now = false;
+        bool flipped = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!active_) return S_OK;
+            now = UserOverrode(mode_, mute_, volume_, mute != FALSE, volume);
+            flipped = userChanged.exchange(now) != now;
+        }
+        if (flipped) {
             const WPARAM info = (mute ? 1u : 0u) | (now ? 2u : 0u) |
                                 (static_cast<WPARAM>(std::lround(std::clamp(volume, 0.0f, 1.0f) * 1000.0f)) << 2);
             PostMessageW(hwnd_, WM_APP_AUDIO_FOREIGN, info, context ? static_cast<LPARAM>(context->Data1) : 0);
@@ -132,6 +134,13 @@ public:
 private:
     std::atomic<ULONG> ref_{1};
     HWND hwnd_;
+    // What AdMutify itself set while an ad is active; a foreign change only counts when it touches the property the
+    // current mode controls (mute in mute mode, volume in lower mode). The callback runs on a system thread.
+    std::mutex mutex_;
+    bool active_ = false;
+    Mode mode_ = Mode::Mute;
+    bool mute_ = false;
+    float volume_ = 1.0f;
 };
 
 class SessionNotify final : public IAudioSessionNotification {
@@ -164,10 +173,17 @@ private:
     HWND hwnd_;
 };
 
+// Shared with the notification client: a notification still running after the unregister must not touch freed memory.
+struct DeviceFlags {
+    // The kept device list is stale: set by a device change or a failed read.
+    std::atomic<bool> dirty{true};
+    // Set while a device change message is queued; cleared when WatchSessions handles it.
+    std::atomic<bool> postQueued{false};
+};
+
 class DeviceNotify final : public IMMNotificationClient {
 public:
-    DeviceNotify(HWND hwnd, std::atomic<bool>* devicesDirty, std::atomic<bool>* posted)
-        : hwnd_(hwnd), dirty_(devicesDirty), posted_(posted) {}
+    DeviceNotify(HWND hwnd, std::shared_ptr<DeviceFlags> flags) : hwnd_(hwnd), flags_(std::move(flags)) {}
 
     STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
         if (!ppv) return E_POINTER;
@@ -195,15 +211,14 @@ public:
 private:
     // A default device switch arrives once per role; one rescan covers them all.
     HRESULT Poke() {
-        *dirty_ = true;
+        flags_->dirty = true;
         // A failed post must not leave the flag set, or every later notification would be dropped.
-        if (!posted_->exchange(true) && !PostMessageW(hwnd_, WM_APP_SESSION_CREATED, 0, 0)) *posted_ = false;
+        if (!flags_->postQueued.exchange(true) && !PostMessageW(hwnd_, WM_APP_SESSION_CREATED, 0, 0)) flags_->postQueued = false;
         return S_OK;
     }
     std::atomic<ULONG> ref_{1};
     HWND hwnd_;
-    std::atomic<bool>* dirty_;
-    std::atomic<bool>* posted_;
+    std::shared_ptr<DeviceFlags> flags_;
 };
 
 struct DeviceRef {
@@ -261,6 +276,7 @@ bool PutOld(ISimpleAudioVolume* v, Mode mode, bool oldMute, float oldVolume) {
 }
 
 constexpr size_t kMaxPending = 16;
+constexpr ULONGLONG kExeCacheMs = 2000;
 
 uint64_t NowUnix() {
     FILETIME ft;
@@ -290,6 +306,7 @@ struct CrashSlot {
 };
 
 std::atomic<AudioControl*> g_active{nullptr};
+void (*g_switchHook)() = nullptr;
 
 }  // namespace
 
@@ -314,12 +331,11 @@ struct AudioControl::Impl {
     bool stateUnread = false;
     // SwitchMode: the file already lists the sessions in both modes until Apply writes the final state.
     bool keepStateFile = false;
+    // A mode switch is running: the crash slots do not cover every change yet, only the state file does.
+    std::atomic<bool> switching{false};
     wchar_t statePath[MAX_PATH * 2] = {};
-    // Activating a session manager per endpoint is slow, so the list is kept until a device change
-    // (set from the notification thread) or a failed read marks it stale.
-    std::atomic<bool> devicesDirty{true};
-    // Set while a device change message is queued; cleared when WatchSessions handles it.
-    std::atomic<bool> devicePostQueued{false};
+    // Activating a session manager per endpoint is slow, so the list is kept until deviceFlags marks it stale.
+    std::shared_ptr<DeviceFlags> deviceFlags = std::make_shared<DeviceFlags>();
     std::vector<DeviceRef> devices;
     // Capture endpoints follow the render list: any rebuild of it marks them stale too.
     bool captureDirty = true;
@@ -327,9 +343,17 @@ struct AudioControl::Impl {
     std::vector<DeviceRef> captureDevices;
 
     // Exe names by PID for the 500 ms content poll, so it does not OpenProcess every session each time. A PID that
-    // no poll asked for any more is dropped (PIDs get reused). Names that could not be read are not kept.
+    // no poll asked for any more is dropped (PIDs get reused), and so is everything after a break between two polls.
+    // Names that could not be read are not kept.
     std::vector<std::pair<DWORD, std::wstring>> exeCache;
     std::vector<DWORD> exeSeen;
+    ULONGLONG exePolledAt = 0;
+
+    void BeginExePoll() {
+        const ULONGLONG now = GetTickCount64();
+        if (now - exePolledAt > kExeCacheMs) exeCache.clear();
+        exePolledAt = now;
+    }
 
     std::wstring CachedExeName(DWORD pid) {
         exeSeen.push_back(pid);
@@ -351,10 +375,10 @@ struct AudioControl::Impl {
     }
 
     const std::vector<DeviceRef>& Devices() {
-        if (devicesDirty.exchange(false)) {
+        if (deviceFlags->dirty.exchange(false)) {
             bool complete = true;
             devices = EnumDevices(eRender, complete);
-            if (!complete) devicesDirty = true;
+            if (!complete) deviceFlags->dirty = true;
             captureDirty = true;
         }
         return devices;
@@ -413,7 +437,7 @@ struct AudioControl::Impl {
                 captureDirty = true;
                 captureRetryAt = GetTickCount64() + kCaptureRetryMs;
             } else {
-                devicesDirty = true;
+                deviceFlags->dirty = true;
             }
             return out;
         }
@@ -475,7 +499,10 @@ struct AudioControl::Impl {
         CrashSlot& s = slots[e.slot];
         ISimpleAudioVolume* vol = s.vol;
         // Unpublish first so the crash thread never sees a half-reset slot.
-        std::atomic_ref<ISimpleAudioVolume*>(s.vol).store(nullptr, std::memory_order_release);
+        std::atomic_ref<ISimpleAudioVolume*>(s.vol).store(nullptr);
+        // A crash that began in between may have read the slot already.
+        if (CrashInProgress()) return;
+        if (s.ev) s.ev->Release();
         s.ev = nullptr;
         if (vol) vol->Release();
         e.slot = -1;
@@ -602,7 +629,7 @@ struct AudioControl::Impl {
                     // An ended session still answers with the value just written to it, but the restarted app does not
                     // follow it: the record waits for the new session.
                     AudioSessionState st = AudioSessionStateInactive;
-                    if (SUCCEEDED(s.ctrl->GetState(&st)) && st == AudioSessionStateExpired) continue;
+                    if (FAILED(s.ctrl->GetState(&st)) || st == AudioSessionStateExpired) continue;
                     for (size_t i = 0; i < pending.size(); ++i) {
                         const SavedSession& p = pending[i];
                         if (p.deviceId != dev.id) continue;
@@ -685,6 +712,8 @@ struct AudioControl::Impl {
             slots[i].volume = e.oldVolume;
             slots[i].appliedVolume = e.appliedVolume;
             slots[i].previousVolume = e.appliedVolume;
+            // The slot keeps the callback object alive too: the crash thread may still read it.
+            e.ev->AddRef();
             slots[i].ev = e.ev;
             slots[i].mode = e.appliedMode;
             std::atomic_ref<ISimpleAudioVolume*>(slots[i].vol).store(e.vol.Get(), std::memory_order_release);
@@ -895,7 +924,10 @@ bool ParseStateFile(std::string_view text, std::vector<SavedSession>& out, bool*
 
 AudioControl::AudioControl() : impl_(std::make_unique<Impl>()) {}
 
-AudioControl::~AudioControl() { Shutdown(); }
+AudioControl::~AudioControl() {
+    Shutdown();
+    if (CrashInProgress()) static_cast<void>(impl_.release());
+}
 
 bool AudioControl::Init(HWND notifyWindow) {
     if (impl_->enumerator) return true;
@@ -906,7 +938,7 @@ bool AudioControl::Init(HWND notifyWindow) {
     if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&impl_->enumerator))))
         return false;
     impl_->notify.Attach(new SessionNotify(notifyWindow));
-    impl_->deviceNotify.Attach(new DeviceNotify(notifyWindow, &impl_->devicesDirty, &impl_->devicePostQueued));
+    impl_->deviceNotify.Attach(new DeviceNotify(notifyWindow, impl_->deviceFlags));
     if (FAILED(impl_->enumerator->RegisterEndpointNotificationCallback(impl_->deviceNotify.Get())))
         impl_->deviceNotify.Reset();
     // New sessions are announced from the start, so a Spotify that starts hidden later is noticed.
@@ -919,13 +951,15 @@ void AudioControl::Shutdown() {
     if (!impl_) return;
     AudioControl* self = this;
     g_active.compare_exchange_strong(self, nullptr);
+    // The dump thread may be using the slots: nothing is taken down under it, the process ends anyway.
+    if (CrashInProgress()) return;
     UnwatchSessions();
-    impl_->devicePostQueued = false;
+    impl_->deviceFlags->postQueued = false;
     for (auto& n : impl_->notifiedDevices)
         if (impl_->notify) n.mgr->UnregisterSessionNotification(impl_->notify.Get());
     impl_->notifiedDevices.clear();
     impl_->devices.clear();
-    impl_->devicesDirty = true;
+    impl_->deviceFlags->dirty = true;
     // Everything holding a COM pointer goes before COM is torn down below.
     impl_->captureDevices.clear();
     impl_->captureDirty = true;
@@ -947,12 +981,15 @@ int AudioControl::Apply(Mode mode, int percent) {
     if (impl_->stateUnread) LoadStateFile(nullptr, 1);
     else impl_->ResolvePending();
     std::vector<Entry*> fresh;
+    // Sessions SwitchMode has already set to the new mode.
+    std::vector<Entry*> taken;
     for (auto& dev : impl_->Devices()) {
         for (auto& s : impl_->SessionsOf(dev, true)) {
             Entry* e = impl_->GetOrAdd(dev.id, s);
             if (e->applied || e->overridden) continue;
             if (FAILED(e->vol->GetMute(&e->oldMute)) || FAILED(e->vol->GetMasterVolume(&e->oldVolume))) continue;
-            if (!impl_->TakeHeld(*e)) impl_->InheritOld(*e, mode, fresh);
+            if (impl_->TakeHeld(*e)) taken.push_back(e);
+            else impl_->InheritOld(*e, mode, fresh);
             e->applied = true;
             e->appliedAt = NowUnix();
             e->appliedMode = mode;
@@ -977,7 +1014,9 @@ int AudioControl::Apply(Mode mode, int percent) {
             ++written;
             continue;
         }
-        // Nothing changed on that session, so there is nothing to give back later.
+        // Nothing changed on that session, so there is nothing to give back later. One taken over from a mode switch
+        // carries the new mode already: its old values wait for the session to come back.
+        if (std::find(taken.begin(), taken.end(), e) != taken.end()) impl_->AddPending(Impl::Saved(*e));
         impl_->ReleaseSlot(*e);
         e->applied = false;
         e->ev->Clear();
@@ -1013,22 +1052,26 @@ int AudioControl::SwitchMode(Mode mode, int percent) {
         std::vector<SavedSession> extra;
         for (auto& a : ahead) extra.push_back(a.second);
         impl_->WriteState(extra);
+        impl_->switching = true;
         for (auto& [e, rec] : ahead) {
             const HRESULT hr = mode == Mode::Mute ? e->vol->SetMute(TRUE, &kAdMutifyEventContext)
                                                   : e->vol->SetMasterVolume(rec.appliedVolume, &kAdMutifyEventContext);
             if (SUCCEEDED(hr)) impl_->held.push_back(rec);
         }
     }
+    if (g_switchHook) g_switchHook();
     impl_->keepStateFile = !impl_->held.empty();
     impl_->RestoreEntries(nullptr, true);
     impl_->keepStateFile = false;
     const int n = Apply(mode, percent);
     if (!impl_->held.empty()) {
-        // Gone before Apply reached it (Spotify ended right now): its values wait for the session to come back.
+        // Apply did not take it over. Changed by the user right now: what the new mode set ahead is undone here. Gone
+        // (Spotify ended right now): its values wait for the session to come back.
         for (const SavedSession& rec : impl_->held) impl_->AddPending(rec);
         impl_->held.clear();
-        impl_->WriteState();
+        impl_->ResolvePending(true);
     }
+    impl_->switching = false;
     return n;
 }
 
@@ -1080,6 +1123,8 @@ int AudioControl::ChangeLevel(int percent) {
         e->ev->Expect(Mode::Lower, e->oldMute != FALSE, e->appliedVolume, true);
         // The user moved the slider since the check above: their value stays, nothing is written.
         bool wrote = !e->ev->userChanged && SUCCEEDED(e->vol->SetMasterVolume(e->appliedVolume, &kAdMutifyEventContext));
+        // The old level is no longer AdMutify's: found there later, it is the user's choice.
+        if (wrote) impl_->SetSlotLevel(*e, e->appliedVolume, e->appliedVolume);
         if (wrote && !e->ev->userChanged) {
             ++changed;
         } else if (wrote) {
@@ -1179,6 +1224,7 @@ bool AudioControl::IsContentSoundPlaying(std::wstring* exeName) {
         Impl* impl;
         ~PollEnd() { impl->EndExePoll(); }
     } pollEnd{impl_.get()};
+    impl_->BeginExePoll();
     const DWORD self = GetCurrentProcessId();
     std::vector<std::wstring> candidates;
     for (auto& dev : impl_->Devices()) {
@@ -1231,7 +1277,7 @@ bool AudioControl::HasAppliedSessions() const {
 }
 
 void AudioControl::WatchSessions() {
-    impl_->devicePostQueued = false;
+    impl_->deviceFlags->postQueued = false;
     impl_->Prune();
     if (impl_->stateUnread) LoadStateFile(nullptr, 1);
     else impl_->ResolvePending();
@@ -1249,7 +1295,7 @@ bool AudioControl::RestoreUnsafe() {
     bool allRestored = true;
     for (int i = 0; i < kMaxCrashSlots; ++i) {
         CrashSlot& s = impl_->slots[i];
-        ISimpleAudioVolume* vol = std::atomic_ref<ISimpleAudioVolume*>(s.vol).load(std::memory_order_acquire);
+        ISimpleAudioVolume* vol = std::atomic_ref<ISimpleAudioVolume*>(s.vol).load();
         if (!vol) continue;
         if (s.ev && s.ev->userChanged) continue;
         // Write only while the session still reads what AdMutify applied: a late user change has no callback yet.
@@ -1262,10 +1308,13 @@ bool AudioControl::RestoreUnsafe() {
     }
     // The crash handler never rewrites files: pending records stay on disk for the next start, and so does
     // the record of a session that could not be restored here.
-    const bool clean = allRestored && !impl_->crashSlotsFull && impl_->pending.empty() && !impl_->stateUnread;
+    const bool clean = allRestored && !impl_->crashSlotsFull && impl_->pending.empty() && !impl_->stateUnread &&
+                       !impl_->switching;
     if (clean && impl_->statePath[0]) DeleteFileW(impl_->statePath);
     return clean;
 }
+
+void SetSwitchHookForTests(void (*hook)()) { g_switchHook = hook; }
 
 bool RestoreAudioUnsafe() {
     AudioControl* active = g_active.load();

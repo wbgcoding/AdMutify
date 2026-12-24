@@ -104,3 +104,5 @@ private:
 // Reaches the active instance from the crash handler.
 // True when nothing was left behind (also with no active instance).
 bool RestoreAudioUnsafe();
+// Called in the middle of a mode switch, when the new mode is set and the old one is not given back yet.
+void SetSwitchHookForTests(void (*hook)());
