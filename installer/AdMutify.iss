@@ -23,7 +23,7 @@ DefaultGroupName=AdMutify
 DisableProgramGroupPage=auto
 AllowNoIcons=yes
 DisableWelcomePage=no
-DisableDirPage=auto
+DisableDirPage=no
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog commandline
 UsedUserAreasWarning=no
@@ -345,6 +345,15 @@ begin
   PortableHint.Height := ScaleY(32);
   PortableHint.Caption := CustomMessage('PortableHint');
 
+  // /PORTABLE=1: the page offers a folder next to the setup, not the one of an installed copy; a given /DIR stays.
+  if ExpandConstant('{param:PORTABLE|0}') = '1' then
+  begin
+    PortableCheck.Checked := True;
+    PortableCheck.Enabled := False;
+    if ExpandConstant('{param:DIR|}') <> '' then
+      WizardForm.DirEdit.Text := ExpandConstant('{param:DIR|}');
+  end;
+
   RaiseWizard;
 end;
 
@@ -427,6 +436,9 @@ function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := False;
   if IsPortableMode and ((PageID = wpSelectProgramGroup) or (PageID = wpSelectTasks) or (PageID = wpReady)) then
+    Result := True;
+  // An update keeps its folder.
+  if (PageID = wpSelectDir) and (InstalledVersion <> '') and not IsPortableMode then
     Result := True;
 end;
 
