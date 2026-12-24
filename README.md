@@ -57,14 +57,14 @@ AdMutify does not modify Spotify in any way: no patching, no code injection, no 
 | Top of the window | An on/off switch, the current status (for example "Ad: muted") and how many ads AdMutify has muted so far. The count is kept in `stats.ini` next to the settings and is not changed by "Reset settings". |
 | During ads | Mute Spotify, lower it to 0 to 90 percent of its current volume, or play your own music while it is muted. For music, pick the source (one file, a folder shuffled or a folder in order, subfolders included; MP3, M4A, AAC, WMA, WAV, FLAC, MP2, WEBM, plus OGG, OGA, OPUS and MKA with the Web Media Extensions that come with Windows), choose the file or folder with "Choose" and set "Volume" (0 to 100 percent). With Spotify Premium a short note shows instead; "Show settings" brings the choices back. |
 | During videos | Do nothing, lower Spotify, mute Spotify or pause Spotify while a browser or video player in another app plays sound for a few seconds. Off by default. Lowering uses its own "Lower to" level (0 to 90 percent). Pausing continues playback when the video ends. |
-| Language | System (follows Windows), or one of English, Deutsch, Español, Português (Brasil), Italiano, Nederlands, Polski, Türkçe, 日本語 and 简体中文. The installer speaks the same languages. |
+| Language | System (follows Windows), or one of English, Deutsch, Español, Italiano, Nederlands, Polski, Português (Brasil), Türkçe, 日本語 and 简体中文. The installer speaks the same languages. |
 | Start with Windows | Adds AdMutify to your Windows startup apps. |
 | Without tray icon | Available while "Start with Windows" is on: AdMutify then runs invisibly after the Windows start. Open it again to show the icon. Starting it yourself always shows the icon. |
 | Reset settings | Restores all defaults and turns off start with Windows. The first click turns the button red and asks "Reset settings?"; a second click within 4 seconds resets. Waiting, Esc or leaving the button cancels. |
 
 Settings are stored in `%APPDATA%\AdMutify` (portable: next to the program), logs in `%LOCALAPPDATA%\AdMutify\logs` (portable: in `logs` next to the program). Uninstalling asks whether these should be deleted too.
 
-All settings can also be changed by hand in `settings.ini` in that folder; it is sorted by topic, and a short comment above each line explains its values and names the default. Exit AdMutify before editing, the changes apply at the next start.
+All settings can also be changed by hand in `settings.ini` in the settings folder; it is sorted by topic, and a short comment above each line explains its values and names the default. Exit AdMutify before editing, the changes apply at the next start.
 
 ## Privacy
 
@@ -72,7 +72,7 @@ AdMutify makes no network connections at all and sends nothing anywhere. It only
 
 ## Build from source
 
-Requirements: Visual Studio 2022 or newer with the C++ desktop workload, CMake 3.21+, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for the installer.
+Requirements: Visual Studio 2022 or newer with the C++ desktop workload, CMake 3.24+, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for the installer.
 
 ```bat
 build.bat

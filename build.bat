@@ -164,7 +164,7 @@ rem === build freshness: save (every final file in dist) ===
 set "BSART=dist\AdMutify.exe"
 for %%f in ("dist\*.exe" "dist\SHA256SUMS.txt") do if /i not "%%~nxf"=="AdMutify.exe" set "BSART=!BSART!,dist\%%~nxf"
 if exist "%BS%" powershell -NoProfile -ExecutionPolicy RemoteSigned -File "%BS%" -Save -Project "%~dp0." -Key "%BSKEY%" -Extra "%BSEXTRA%" -Artifact "!BSART!" !BSEXPECT! >nul 2>&1
-if errorlevel 1 echo Sources changed during the build: the next build runs again.
+if errorlevel 1 echo Build state not saved: the next build runs again.
 echo Build %VER% done.
 
 :end

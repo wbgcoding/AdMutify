@@ -29,5 +29,10 @@ jobs:
       - name: Build app and tests
         run: cmake --build build/x64 --config Release --target AdMutify AdMutifyPortable admutify_tests
 
+      - name: Build the layout check tool
+        run: |
+          cmake -S . -B build/x64-review -A x64 -DADMUTIFY_REVIEW=ON
+          cmake --build build/x64-review --config Release --target AdMutify
+
       - name: Run tests
         run: ctest --test-dir build/x64 -C Release --output-on-failure
