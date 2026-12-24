@@ -1,9 +1,5 @@
 #include "spotify_plan.h"
 
-#include <windows.h>
-
-#include "crash.h"
-#include "settings.h"
 #include "util.h"
 
 SpotifyPlan PlanFromTitle(std::wstring_view title) {

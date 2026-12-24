@@ -75,7 +75,7 @@ bool OnlyKnownLines(std::string_view text) {
                                                  "ad_music_volume", "trace", "spotify_plan",
                                                  "spotify_plan_override"};
     if (text.find('\0') != std::string_view::npos) return false;
-    if (text.size() >= 3 && text.substr(0, 3) == "\xEF\xBB\xBF") text.remove_prefix(3);
+    text = SkipBom(text);
     size_t pos = 0;
     while (pos <= text.size()) {
         size_t end = text.find('\n', pos);
@@ -194,9 +194,7 @@ std::string FormatSettings(const Settings& s) {
 
 bool ParseSettings(std::string_view text, Settings& out) {
     Settings s;
-    if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF && static_cast<unsigned char>(text[1]) == 0xBB &&
-        static_cast<unsigned char>(text[2]) == 0xBF)
-        text.remove_prefix(3);
+    text = SkipBom(text);
 
     bool newer = false;
     // A file without a version line counts as current; only a version 1 file is migrated.
@@ -361,17 +359,12 @@ void RemoveStaleTempFiles() {
     if (h == INVALID_HANDLE_VALUE) return;
     FILETIME nowFt;
     GetSystemTimeAsFileTime(&nowFt);
-    ULARGE_INTEGER now;
-    now.LowPart = nowFt.dwLowDateTime;
-    now.HighPart = nowFt.dwHighDateTime;
+    const ULONGLONG now = FileTimeValue(nowFt);
     const ULONGLONG kOneHour = 36000000000ULL;  // 100 ns units
     do {
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        ULARGE_INTEGER written;
-        written.LowPart = fd.ftLastWriteTime.dwLowDateTime;
-        written.HighPart = fd.ftLastWriteTime.dwHighDateTime;
-        if (now.QuadPart > written.QuadPart && now.QuadPart - written.QuadPart > kOneHour)
-            DeleteFileW((dir + L"\\" + fd.cFileName).c_str());
+        const ULONGLONG written = FileTimeValue(fd.ftLastWriteTime);
+        if (now > written && now - written > kOneHour) DeleteFileW((dir + L"\\" + fd.cFileName).c_str());
     } while (FindNextFileW(h, &fd));
     FindClose(h);
 }

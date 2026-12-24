@@ -538,8 +538,7 @@ void AdMusicPlayer::OnEvent(WPARAM wParam, LPARAM lParam) {
             Log("music play");
             break;
         }
-        case MF_MEDIA_ENGINE_EVENT_ENDED:
-        {
+        case MF_MEDIA_ENGINE_EVENT_ENDED: {
             m.resumeAt = 0;
             if (m.list.Next() && m.mode != AdMusic::File) m.StartNextRound();
             if (!m.active) {

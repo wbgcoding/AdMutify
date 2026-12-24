@@ -83,8 +83,6 @@ void PruneDumps() {
     }
 }
 
-ULONGLONG FileTimeValue(const FILETIME& ft) { return (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime; }
-
 // Local time kKeepLogDays ago in the log line format, so it compares as text against line prefixes.
 std::string LogCutoff() {
     SYSTEMTIME now;
@@ -408,14 +406,11 @@ std::string TailBeforeLastStart(std::string_view text, int n, int runsBack) {
 std::string CrashedRunTail(int n, int runsBack) {
     std::string cur;
     if (!ReadFileUtf8(LogFilePath(0), cur)) cur.clear();
-    std::string_view view = cur;
     // The crashed run's lines may sit in the rolled-over file when this run's first lines caused the rollover.
     std::string older;
-    if (ReadFileUtf8(LogFilePath(1), older) && !older.empty()) {
-        // Trace lines are dropped first, so a trace run still leaves n plain lines.
-        return TailBeforeLastStart(DropTraceLines(older + cur), n, runsBack);
-    }
-    return TailBeforeLastStart(DropTraceLines(view), n, runsBack);
+    if (!ReadFileUtf8(LogFilePath(1), older)) older.clear();
+    // Trace lines are dropped first, so a trace run still leaves n plain lines.
+    return TailBeforeLastStart(DropTraceLines(older + cur), n, runsBack);
 }
 
 bool CrashInProgress() { return g_crashing.load(); }

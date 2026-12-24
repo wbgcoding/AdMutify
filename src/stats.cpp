@@ -100,9 +100,7 @@ std::string FormatStats(uint64_t adsMuted) {
 
 StatsParse ParseStats(std::string_view text, uint64_t& adsMuted) {
     adsMuted = 0;
-    if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF && static_cast<unsigned char>(text[1]) == 0xBB &&
-        static_cast<unsigned char>(text[2]) == 0xBF)
-        text.remove_prefix(3);
+    text = SkipBom(text);
     uint64_t plain = 0;
     bool plainOk = true;
     bool v2 = false;

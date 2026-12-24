@@ -5,8 +5,7 @@
 PauseAction DecidePause(bool mediaActive, AdState state, bool pausedByUs, bool handledThisRun) {
     if (pausedByUs) {
         // An ad means the user (or Spotify) started playback again: nothing of ours is left to give back.
-        if (state == AdState::Ad) return PauseAction::Forget;
-        if (state == AdState::Music) return PauseAction::Forget;
+        if (state == AdState::Ad || state == AdState::Music) return PauseAction::Forget;
         if (!mediaActive) {
             if (state == AdState::Idle) return PauseAction::Resume;
             if (state == AdState::NoSpotify) return PauseAction::Forget;

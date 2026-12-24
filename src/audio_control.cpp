@@ -265,20 +265,14 @@ constexpr size_t kMaxPending = 16;
 uint64_t NowUnix() {
     FILETIME ft;
     GetSystemTimeAsFileTime(&ft);
-    ULARGE_INTEGER u;
-    u.LowPart = ft.dwLowDateTime;
-    u.HighPart = ft.dwHighDateTime;
-    return UnixFromFileTimeTicks(u.QuadPart);
+    return UnixFromFileTimeTicks(FileTimeValue(ft));
 }
 
 // Last-write time of a file in unix seconds; 0 when it cannot be read.
 uint64_t FileWriteUnix(const std::wstring& path) {
     WIN32_FILE_ATTRIBUTE_DATA fad;
     if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad)) return 0;
-    ULARGE_INTEGER u;
-    u.LowPart = fad.ftLastWriteTime.dwLowDateTime;
-    u.HighPart = fad.ftLastWriteTime.dwHighDateTime;
-    return UnixFromFileTimeTicks(u.QuadPart);
+    return UnixFromFileTimeTicks(FileTimeValue(fad.ftLastWriteTime));
 }
 
 // The crash thread reads a slot without locks while the main thread fills it: every field is written first and
@@ -1154,7 +1148,7 @@ bool AudioControl::IsSpotifyAudioActive() {
         if (e->ctrl && SUCCEEDED(e->ctrl->GetState(&st)) && st == AudioSessionStateActive) return true;
     }
     for (auto& dev : impl_->Devices()) {
-        for (auto& s : impl_->SessionsOf(dev, true)) {
+        for (auto& s : impl_->SessionsOf(dev, true, false, false)) {
             AudioSessionState st = AudioSessionStateInactive;
             if (SUCCEEDED(s.ctrl->GetState(&st)) && st == AudioSessionStateActive) return true;
         }
@@ -1164,24 +1158,18 @@ bool AudioControl::IsSpotifyAudioActive() {
 
 bool AudioControl::IsSpotifyAudible() {
     // Watched sessions are asked directly first; a new session not watched yet is found by the device scan.
-    if (!impl_->entries.empty()) {
-        for (auto& e : impl_->entries) {
-            AudioSessionState st = AudioSessionStateInactive;
-            if (!e->ctrl || FAILED(e->ctrl->GetState(&st)) || st != AudioSessionStateActive) continue;
-            ComPtr<IAudioMeterInformation> meter;
-            float peak = 0.0f;
-            if (SUCCEEDED(e->ctrl.As(&meter)) && SUCCEEDED(meter->GetPeakValue(&peak)) && peak > 0.001f) return true;
-        }
-    }
-    for (auto& dev : impl_->Devices()) {
-        for (auto& s : impl_->SessionsOf(dev, true, false, false)) {
-            AudioSessionState st = AudioSessionStateInactive;
-            if (FAILED(s.ctrl->GetState(&st)) || st != AudioSessionStateActive) continue;
-            ComPtr<IAudioMeterInformation> meter;
-            float peak = 0.0f;
-            if (SUCCEEDED(s.ctrl.As(&meter)) && SUCCEEDED(meter->GetPeakValue(&peak)) && peak > 0.001f) return true;
-        }
-    }
+    auto audible = [](const auto& ctrl) {
+        AudioSessionState st = AudioSessionStateInactive;
+        if (!ctrl || FAILED(ctrl->GetState(&st)) || st != AudioSessionStateActive) return false;
+        ComPtr<IAudioMeterInformation> meter;
+        float peak = 0.0f;
+        return SUCCEEDED(ctrl.As(&meter)) && SUCCEEDED(meter->GetPeakValue(&peak)) && peak > 0.001f;
+    };
+    for (auto& e : impl_->entries)
+        if (audible(e->ctrl)) return true;
+    for (auto& dev : impl_->Devices())
+        for (auto& s : impl_->SessionsOf(dev, true, false, false))
+            if (audible(s.ctrl)) return true;
     return false;
 }
 
