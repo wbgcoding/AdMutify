@@ -86,7 +86,7 @@ namespace wmc = winrt::Windows::Media::Control;
 
 constexpr DWORD kRequestRetryMs = 2000;
 constexpr DWORD kRequestRetryMaxMs = 5 * 60 * 1000;
-constexpr DWORD kServiceCheckMs = 60 * 1000;
+constexpr DWORD kManagerQuietMs = 60 * 1000;
 
 struct MediaSession::Impl {
     struct Watched {
@@ -228,13 +228,19 @@ struct MediaSession::Impl {
             LogFailure(static_cast<int32_t>(E_FAIL));
             return;
         }
-        // Back here means the media service went away: a new manager is needed, the old one never answers again.
-        while (WatchService())
-            if (WaitForSingleObject(stop, kRequestRetryMs) != WAIT_TIMEOUT) break;
+        while (WatchService()) {
+        }
         winrt::uninit_apartment();
     }
 
-    // Watches the sessions until the stop (false) or until the media service fails (true).
+    // The media service was restarted or is gone.
+    static bool ServiceLost(int32_t hr) {
+        return hr == HRESULT_FROM_WIN32(RPC_S_SERVER_UNAVAILABLE) || hr == HRESULT_FROM_WIN32(RPC_S_CALL_FAILED) ||
+               hr == RPC_E_DISCONNECTED || hr == RPC_E_SERVER_DIED || hr == RPC_E_SERVER_DIED_DNE;
+    }
+
+    // Watches the sessions until the stop (false) or until a new manager is due (true). After a restart of the media
+    // service the old manager goes on answering from memory and sends no event, so a quiet one is replaced now and then.
     bool WatchService() {
         std::vector<Watched> watched;
         wmc::GlobalSystemMediaTransportControlsSessionManager manager{nullptr};
@@ -256,14 +262,14 @@ struct MediaSession::Impl {
 
         const HANDLE handles[2] = {stop, wake.get()};
         bool first = true;
-        bool failed = false;
-        while (manager && !failed) {
+        bool renew = false;
+        while (manager && !renew) {
             // A stop that came in while the manager was requested must not start another blocking read.
             if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) break;
             if (!first) {
-                // A service that ended sends no event: the timeout finds out.
-                DWORD w = WaitForMultipleObjects(2, handles, FALSE, kServiceCheckMs);
-                if (w != WAIT_OBJECT_0 + 1 && w != WAIT_TIMEOUT) break;
+                const DWORD w = WaitForMultipleObjects(2, handles, FALSE, kManagerQuietMs);
+                renew = w == WAIT_TIMEOUT;
+                if (w != WAIT_OBJECT_0 + 1) break;
             }
             first = false;
             try {
@@ -271,7 +277,10 @@ struct MediaSession::Impl {
             } catch (const winrt::hresult_error& e) {
                 LogFailure(e.code());
                 Publish(MediaTrack{});
-                failed = !Answers(manager);
+                if (ServiceLost(e.code())) {
+                    WaitForSingleObject(stop, kRequestRetryMs);
+                    renew = true;
+                }
             } catch (const std::exception&) {
                 LogFailure(static_cast<int32_t>(E_FAIL));
                 Publish(MediaTrack{});
@@ -286,16 +295,7 @@ struct MediaSession::Impl {
             } catch (...) {
             }
         }
-        return failed;
-    }
-
-    static bool Answers(const wmc::GlobalSystemMediaTransportControlsSessionManager& manager) {
-        try {
-            static_cast<void>(manager.GetSessions());
-            return true;
-        } catch (const winrt::hresult_error&) {
-            return false;
-        }
+        return renew && WaitForSingleObject(stop, 0) != WAIT_OBJECT_0;
     }
 };
 
