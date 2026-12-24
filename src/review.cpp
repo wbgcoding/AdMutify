@@ -131,6 +131,15 @@ HWND FindOwnMenuWindow() {
     return found;
 }
 
+// Opens the settings window with these settings, which stay in memory; null when it does not come up.
+HWND OpenForTest(const Settings& s) {
+    AppUseInMemorySettings(s);
+    SetLanguage(s.language);
+    OpenSettingsWindow();
+    PumpFor(600);
+    return SettingsWindowHandle();
+}
+
 struct MenuShot {
     std::wstring path;
     int tries = 0;
@@ -268,11 +277,7 @@ int RunDpiTest(const std::wstring& outDir) {
     SetThemeOverride(1);
     Settings s;
     s.language = Language::English;
-    AppUseInMemorySettings(s);
-    SetLanguage(s.language);
-    OpenSettingsWindow();
-    PumpFor(600);
-    HWND hwnd = SettingsWindowHandle();
+    HWND hwnd = OpenForTest(s);
     if (!hwnd) return 2;
     int failures = 0;
     const LayoutSnap before = TakeSnap(hwnd);
@@ -332,7 +337,7 @@ bool g_menuSeen = false;
 
 void CALLBACK CloseMenuSoon(HWND, UINT, UINT_PTR id, DWORD) {
     KillTimer(nullptr, id);
-    g_menuSeen = FindWindowW(L"#32768", nullptr) != nullptr;
+    g_menuSeen = FindOwnMenuWindow() != nullptr;
     EndMenu();
 }
 
@@ -340,11 +345,7 @@ int RunComboKeysTest() {
     SetThemeOverride(1);
     Settings s;
     s.language = Language::English;
-    AppUseInMemorySettings(s);
-    SetLanguage(s.language);
-    OpenSettingsWindow();
-    PumpFor(600);
-    HWND hwnd = SettingsWindowHandle();
+    HWND hwnd = OpenForTest(s);
     if (!hwnd) return 2;
     HWND combo = GetDlgItem(hwnd, IDC_LANGUAGE);
     SetFocus(combo);
@@ -410,11 +411,7 @@ int RunMusicRadioTest() {
     s.mode = Mode::Mute;
     s.adMusic = AdMusic::Shuffle;
     s.adMusicPath.clear();
-    AppUseInMemorySettings(s);
-    SetLanguage(s.language);
-    OpenSettingsWindow();
-    PumpFor(600);
-    HWND hwnd = SettingsWindowHandle();
+    HWND hwnd = OpenForTest(s);
     if (!hwnd) return 2;
     int failures = 0;
     g_dialogSeen = false;
@@ -447,11 +444,7 @@ int RunPremiumShowTest() {
     s.language = Language::English;
     s.mode = Mode::Lower;
     AppSetPremiumForReview(true);
-    AppUseInMemorySettings(s);
-    SetLanguage(s.language);
-    OpenSettingsWindow();
-    PumpFor(600);
-    HWND hwnd = SettingsWindowHandle();
+    HWND hwnd = OpenForTest(s);
     if (!hwnd) return 2;
     int failures = 0;
     if (IsWindowVisible(GetDlgItem(hwnd, IDC_MODE_LOWER))) {
@@ -485,12 +478,8 @@ int RunStartupRowTest() {
     Settings s;
     s.language = Language::English;
     s.hideTray = true;
-    AppUseInMemorySettings(s);
-    SetLanguage(s.language);
     SetAutostart(false);
-    OpenSettingsWindow();
-    PumpFor(600);
-    HWND hwnd = SettingsWindowHandle();
+    HWND hwnd = OpenForTest(s);
     if (!hwnd) return 2;
     HWND autostart = GetDlgItem(hwnd, IDC_AUTOSTART);
     HWND hideTray = GetDlgItem(hwnd, IDC_HIDETRAY);
@@ -532,11 +521,7 @@ int RunWindowStateTest() {
     SetThemeOverride(1);
     Settings s;
     s.language = Language::English;
-    AppUseInMemorySettings(s);
-    SetLanguage(s.language);
-    OpenSettingsWindow();
-    PumpFor(600);
-    HWND hwnd = SettingsWindowHandle();
+    HWND hwnd = OpenForTest(s);
     if (!hwnd) return 2;
     int failures = 0;
     auto expect = [&](bool ok, const char* what) {
@@ -593,11 +578,7 @@ int RunRepaintTest(const std::wstring& outDir) {
     const Case cases[] = {{IDC_MODE_MUSIC, Mode::Music, L"music"}, {IDC_MODE_LOWER, Mode::Lower, L"lower"}, {IDC_MODE_MUTE, Mode::Mute, L"mute"}};
     Settings s;
     s.language = Language::English;
-    AppUseInMemorySettings(s);
-    SetLanguage(s.language);
-    OpenSettingsWindow();
-    PumpFor(600);
-    HWND hwnd = SettingsWindowHandle();
+    HWND hwnd = OpenForTest(s);
     if (!hwnd) return 2;
     int failures = 0;
     for (const Case& c : cases) {
@@ -656,11 +637,7 @@ int RunRowMoveTest() {
     Settings s;
     s.language = Language::English;
     s.media = MediaMode::Pause;
-    AppUseInMemorySettings(s);
-    SetLanguage(s.language);
-    OpenSettingsWindow();
-    PumpFor(600);
-    HWND hwnd = SettingsWindowHandle();
+    HWND hwnd = OpenForTest(s);
     if (!hwnd) return 2;
     for (HWND c = GetWindow(hwnd, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) {
         g_rowWatch[c].last = RectInParent(c);
@@ -699,18 +676,14 @@ int RunToggleMotionTest(const std::wstring& outDir) {
     SetThemeOverride(1);
     Settings s;
     s.language = Language::English;
-    AppUseInMemorySettings(s);
-    SetLanguage(s.language);
     BOOL animations = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
     auto setAnimations = [](BOOL on) {
         SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, reinterpret_cast<void*>(static_cast<INT_PTR>(on)), 0);
     };
-    setAnimations(TRUE);
-    OpenSettingsWindow();
-    PumpFor(600);
-    HWND hwnd = SettingsWindowHandle();
+    HWND hwnd = OpenForTest(s);
     if (!hwnd) return 2;
+    setAnimations(TRUE);
     HWND toggle = GetDlgItem(hwnd, IDC_ENABLED);
     int failures = 0;
     auto expect = [&](bool ok, const std::string& what) {
@@ -853,16 +826,12 @@ int RunMotionTest(const std::wstring& outDir) {
     SetThemeOverride(1);
     Settings s;
     s.language = Language::English;
-    AppUseInMemorySettings(s);
-    SetLanguage(s.language);
     BOOL animations = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
     auto setAnimations = [](BOOL on) {
         SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, reinterpret_cast<void*>(static_cast<INT_PTR>(on)), 0);
     };
-    OpenSettingsWindow();
-    PumpFor(600);
-    HWND hwnd = SettingsWindowHandle();
+    HWND hwnd = OpenForTest(s);
     if (!hwnd) return 2;
     setAnimations(TRUE);
     int failures = 0;
@@ -1187,11 +1156,7 @@ int RunFlashTest() {
         s.language = Language::English;
         s.media = MediaMode::Lower;
         s.mode = Mode::Music;
-        AppUseInMemorySettings(s);
-        SetLanguage(s.language);
-        OpenSettingsWindow();
-        PumpFor(600);
-        HWND hwnd = SettingsWindowHandle();
+        HWND hwnd = OpenForTest(s);
         if (!hwnd) return 2;
         auto check = [&](int id, const char* what, auto&& change) {
             HWND ctl = GetDlgItem(hwnd, id);
@@ -1421,6 +1386,27 @@ int RunFitTest(const std::wstring& outDir) {
     return failures ? 1 : 0;
 }
 
+// The layout checks by their switch; run gets the --out folder and returns the exit code.
+struct LayoutTest {
+    const wchar_t* flag;
+    int (*run)(const std::wstring& outDir);
+};
+const LayoutTest kLayoutTests[] = {
+    {L"--dpi-test", RunDpiTest},
+    {L"--fit-test", RunFitTest},
+    {L"--combo-keys-test", [](const std::wstring&) { return RunComboKeysTest(); }},
+    {L"--music-radio-test", [](const std::wstring&) { return RunMusicRadioTest(); }},
+    {L"--premium-show-test", [](const std::wstring&) { return RunPremiumShowTest(); }},
+    {L"--startup-row-test", [](const std::wstring&) { return RunStartupRowTest(); }},
+    {L"--window-state-test", [](const std::wstring&) { return RunWindowStateTest(); }},
+    {L"--mouse-through-test", [](const std::wstring&) { return RunMouseThroughTest(); }},
+    {L"--repaint-test", RunRepaintTest},
+    {L"--row-move-test", [](const std::wstring&) { return RunRowMoveTest(); }},
+    {L"--flash-test", [](const std::wstring&) { return RunFlashTest(); }},
+    {L"--toggle-motion-test", RunToggleMotionTest},
+    {L"--motion-test", RunMotionTest},
+};
+
 }  // namespace
 
 bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
@@ -1431,19 +1417,7 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
     bool ids = false;
     bool shot = false;
     bool crash = false;
-    bool dpiTest = false;
-    bool fitTest = false;
-    bool comboTest = false;
-    bool musicTest = false;
-    bool premiumShowTest = false;
-    bool startupRowTest = false;
-    bool windowStateTest = false;
-    bool mouseThroughTest = false;
-    bool repaintTest = false;
-    bool rowMoveTest = false;
-    bool flashTest = false;
-    bool toggleMotionTest = false;
-    bool motionTest = false;
+    const LayoutTest* test = nullptr;
     for (int i = 1; i < argc; ++i) {
         std::wstring_view a = argv[i];
         if (a == L"--review" && i + 1 < argc && std::wstring_view(argv[i + 1]) == L"ids") {
@@ -1461,39 +1435,16 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
         } else if (a == L"--hold" && i + 1 < argc) {
             // Keeps the menu open longer so a screen grab of the desktop (VM) shows the real window shape.
             g_menuHoldMs = static_cast<UINT>(std::wcstoul(argv[++i], nullptr, 10));
-        } else if (a == L"--dpi-test") {
-            dpiTest = true;
         } else if (a == L"--premium") {
             AppSetPremiumForReview(true);
-        } else if (a == L"--fit-test") {
-            fitTest = true;
-        } else if (a == L"--combo-keys-test") {
-            comboTest = true;
-        } else if (a == L"--music-radio-test") {
-            musicTest = true;
-        } else if (a == L"--premium-show-test") {
-            premiumShowTest = true;
-        } else if (a == L"--startup-row-test") {
-            startupRowTest = true;
-        } else if (a == L"--window-state-test") {
-            windowStateTest = true;
-        } else if (a == L"--mouse-through-test") {
-            mouseThroughTest = true;
-        } else if (a == L"--repaint-test") {
-            repaintTest = true;
-        } else if (a == L"--row-move-test") {
-            rowMoveTest = true;
-        } else if (a == L"--flash-test") {
-            flashTest = true;
-        } else if (a == L"--toggle-motion-test") {
-            toggleMotionTest = true;
-        } else if (a == L"--motion-test") {
-            motionTest = true;
         } else if (a == L"--crash-test") {
             crash = true;
         } else if (a == L"--crash-test-nothread") {
             crash = true;
             SkipCrashThreadForReview();
+        } else {
+            for (const LayoutTest& t : kLayoutTests)
+                if (a == t.flag) test = &t;
         }
     }
 
@@ -1514,93 +1465,14 @@ bool RunReviewCommand(int argc, wchar_t** argv, int& exitCode) {
         return true;
     }
 
-    if (dpiTest) {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
-        EnsureDirectory(out);
-        exitCode = RunDpiTest(out);
-        return true;
-    }
-    if (toggleMotionTest || motionTest) {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
-        EnsureDirectory(out);
-        exitCode = motionTest ? RunMotionTest(out) : RunToggleMotionTest(out);
-        return true;
-    }
-    if (flashTest) {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
-        exitCode = RunFlashTest();
-        return true;
-    }
-    if (rowMoveTest) {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
-        exitCode = RunRowMoveTest();
-        return true;
-    }
-    if (repaintTest) {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
-        EnsureDirectory(out);
-        exitCode = RunRepaintTest(out);
-        return true;
-    }
-
-    if (comboTest) {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
-        exitCode = RunComboKeysTest();
-        return true;
-    }
-
-    if (premiumShowTest) {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
-        exitCode = RunPremiumShowTest();
-        return true;
-    }
-
-    if (startupRowTest) {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
-        exitCode = RunStartupRowTest();
-        return true;
-    }
-    if (windowStateTest) {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
-        exitCode = RunWindowStateTest();
-        return true;
-    }
-    if (mouseThroughTest) {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
-        exitCode = RunMouseThroughTest();
-        return true;
-    }
-
-    if (musicTest) {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
-        exitCode = RunMusicRadioTest();
-        return true;
-    }
-
-    if (fitTest) {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
-        EnsureDirectory(out);
-        exitCode = RunFitTest(out);
-        return true;
-    }
-
-    if (!shot) return false;
-
+    if (!test && !shot) return false;
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     SetAutostartKeyOverride(L"Software\\AdMutifyReview\\Run");
     EnsureDirectory(out);
+    if (test) {
+        exitCode = test->run(out);
+        return true;
+    }
 
     std::vector<std::wstring> surfaces;
     if (shotId == L"all") {
