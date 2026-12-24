@@ -84,7 +84,7 @@ void SetText(int id, const wchar_t* text) { SetWindowTextW(Ctl(id), text); }
 static void CreateControls() {
     // Header: the on/off button, right of it the status, the counter and its caption.
     SetWindowSubclass(Make(L"BUTTON", IDC_ENABLED, BS_OWNERDRAW | WS_TABSTOP), FlatButtonProc, 1, 0);
-    Make(L"STATIC", IDC_STATUS, SS_CENTER | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOPREFIX);
+    SetWindowSubclass(Make(L"STATIC", IDC_STATUS, SS_CENTER | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOPREFIX), StatusProc, 1, 0);
     SetWindowSubclass(Make(L"STATIC", IDC_ADS_COUNT, SS_CENTER | SS_NOPREFIX), CounterProc, 1, 0);
     Make(L"STATIC", IDC_ADS_CAPTION, SS_CENTER | SS_CENTERIMAGE | SS_NOPREFIX);
     Make(L"STATIC", IDC_GROUP_ADS, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
@@ -205,6 +205,10 @@ static void UpdateStatusText() {
 }
 
 static void ApplyTexts() {
+    // Another language replaces every text at once.
+    const Language language = ResolveLanguage(CurrentSettings().language);
+    if (language != w.textLanguage) SettleTexts();
+    w.textLanguage = language;
     InvalidateAll();
     SetWindowTextW(w.hwnd, L"AdMutify");
     UpdateCounterText();
@@ -672,6 +676,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             w.hotId = 0;
             return 0;
         case WM_NCDESTROY:
+            ClearMotions();
             // Fonts, brushes and icons go last, after the child windows that still use them are gone.
             if (w.iconSmall) DestroyIcon(w.iconSmall);
             if (w.iconBig) DestroyIcon(w.iconBig);

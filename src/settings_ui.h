@@ -16,6 +16,7 @@ using std::min;
 }  // namespace Gdiplus
 #include <gdiplus.h>
 
+#include "motion.h"
 #include "settings.h"
 #include "settings_window.h"
 #include "strings.h"
@@ -77,6 +78,8 @@ struct Win {
     float toggleFrom = 0;
     float toggleStretchFrom = 0;
     ULONGLONG toggleStart = 0;
+    // The language the texts were last set in.
+    Language textLanguage = Language::System;
     bool loading = false;
     bool classRegistered = false;
     // Title bar and Alt+Tab icons, loaded for the window's DPI.
@@ -98,8 +101,8 @@ struct ComboDef {
     StrId items[kComboMaxItems];
 };
 // The language box lists "System" (translated) and then each language by its own name; its entry order is the order of
-// the Language enum, so the selection index and the enum value are the same number (the two helpers below are the only
-// place that relies on it).
+// the Language enum, so the selection index and the enum value are the same number (only LanguageIndex and LanguageAt in
+// settings_window.cpp rely on it).
 inline constexpr ComboDef kCombos[] = {
     {IDC_MEDIA, 4, {StrId::MediaOff, StrId::MediaLower, StrId::MediaMute, StrId::MediaPause}},
     {IDC_LANGUAGE, kLanguageCount, {StrId::LangSystem}},
@@ -125,6 +128,12 @@ struct ToggleState {
     float stretch = 0;
 };
 
+// Frame timer of a control, alive only while something in it moves.
+constexpr UINT_PTR kMotionTimer = 100;
+
+// What moves softly in a control: mouse over it, pressed, checked (or waiting for the confirming click), menu open.
+enum class Channel { Hover, Press, Check, Open, Count };
+
 enum class Placement { Center, KeepFit, Keep };
 
 // settings_window.cpp
@@ -146,12 +155,22 @@ LRESULT HandleQuietly(HWND h, UINT msg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK CounterProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR);
 ToggleState ToggleNow();
 void UpdateToggle();
+float Motion(HWND ctl, Channel channel, bool on);
+const MotionText& TextMotion(HWND ctl);
+void SettleTexts();
+void ClearMotions();
+#ifdef ADMUTIFY_REVIEW
+// What the control shows right now; a text counts from 0 (first) to 1 (second), whichever way it changes.
+float MotionNow(HWND ctl, Channel channel);
+float TextMotionNow(HWND ctl, const std::wstring& second);
+#endif
 
 // settings_paint.cpp
 LRESULT CALLBACK FlatButtonProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR);
 int ComboChrome();
 LRESULT CALLBACK ComboProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR);
 LRESULT CALLBACK SliderProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR);
+LRESULT CALLBACK StatusProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR);
 LRESULT OnCustomDraw(NMCUSTOMDRAW* nm);
 void DrawButton(const DRAWITEMSTRUCT* di, bool accent);
 void DrawToggle(const DRAWITEMSTRUCT* di);

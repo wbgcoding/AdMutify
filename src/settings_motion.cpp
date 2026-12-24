@@ -1,7 +1,11 @@
 #include "settings_ui.h"
 
+#include <uxtheme.h>
+
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <vector>
 
 #include "app.h"
@@ -22,6 +26,8 @@ static bool AnimationsOn() {
     BOOL on = TRUE;
     return !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0) || on;
 }
+
+static bool MotionAllowed() { return IsWindowVisible(w.hwnd) && !IsIconic(w.hwnd) && !IsHighContrast() && AnimationsOn(); }
 
 // The number with the thousands separator of the window's language. roll: a new count rolls in like an odometer
 // (the old digit moves up and out, the new one comes up from below); otherwise it shows at once.
@@ -174,7 +180,7 @@ void UpdateToggle() {
     HWND ctl = Ctl(IDC_ENABLED);
     const ToggleState now = ToggleNow();
     w.toggleOn = on;
-    if (IsWindowVisible(w.hwnd) && !IsIconic(w.hwnd) && AnimationsOn() && !IsHighContrast()) {
+    if (MotionAllowed()) {
         w.toggleFrom = now.pos;
         w.toggleStretchFrom = now.stretch;
         w.toggleStart = GetTickCount64();
@@ -185,5 +191,87 @@ void UpdateToggle() {
     }
     InvalidateRect(ctl, nullptr, FALSE);
 }
+
+// The soft changes of one control. Painting tells it the state it is about to show and gets back how far that is
+// reached; whatever is still on its way asks for the next frame.
+struct ControlMotion {
+    std::array<MotionValue, static_cast<size_t>(Channel::Count)> values;
+    std::array<bool, static_cast<size_t>(Channel::Count)> known{};
+    MotionText text;
+    bool textKnown = false;
+
+    bool Moving(ULONGLONG now) const {
+        if (text.Moving(now)) return true;
+        return std::any_of(values.begin(), values.end(), [&](const MotionValue& v) { return v.Moving(now); });
+    }
+};
+static std::map<HWND, ControlMotion> g_motions;
+
+constexpr UINT kMotionFrameMs = 15;
+constexpr UINT kStateMs = 120;
+constexpr UINT kCheckMs = 150;
+constexpr UINT kTextMs = 200;
+
+static void CALLBACK OnMotionFrame(HWND ctl, UINT, UINT_PTR timer, DWORD) {
+    const auto it = g_motions.find(ctl);
+    // Minimized, the control gets no paint; the values run out by themselves.
+    if (it == g_motions.end() || IsIconic(w.hwnd) || !it->second.Moving(GetTickCount64())) KillTimer(ctl, timer);
+    // Windows fades check boxes and radio buttons on its own and would skip our frames meanwhile.
+    BufferedPaintStopAllAnimations(ctl);
+    InvalidateRect(ctl, nullptr, FALSE);
+}
+
+// How far the control has reached the state (0 = off, 1 = on). The first look shows it at once.
+float Motion(HWND ctl, Channel channel, bool on) {
+    ControlMotion& motion = g_motions[ctl];
+    const size_t i = static_cast<size_t>(channel);
+    MotionValue& value = motion.values[i];
+    const float target = on ? 1.0f : 0.0f;
+    const ULONGLONG now = GetTickCount64();
+    if (!motion.known[i]) {
+        motion.known[i] = true;
+        value.Set(target);
+    } else if (value.Target() != target) {
+        const bool soft = MotionAllowed();
+        value.Go(target, now, soft ? (channel == Channel::Check ? kCheckMs : kStateMs) : 0);
+        if (soft) SetTimer(ctl, kMotionTimer, kMotionFrameMs, &OnMotionFrame);
+    }
+    return value.At(now);
+}
+
+// The text of the control and, after a change, the one it replaces.
+const MotionText& TextMotion(HWND ctl) {
+    ControlMotion& motion = g_motions[ctl];
+    wchar_t text[256];
+    GetWindowTextW(ctl, text, static_cast<int>(std::size(text)));
+    if (!motion.textKnown) {
+        motion.textKnown = true;
+        motion.text.Set(text);
+    } else if (motion.text.Shown() != text) {
+        const bool soft = MotionAllowed();
+        motion.text.Go(text, GetTickCount64(), soft ? kTextMs : 0);
+        if (soft) SetTimer(ctl, kMotionTimer, kMotionFrameMs, &OnMotionFrame);
+    }
+    return motion.text;
+}
+
+// The next texts show at once (another language).
+void SettleTexts() {
+    for (auto& [ctl, motion] : g_motions) motion.textKnown = false;
+}
+
+void ClearMotions() { g_motions.clear(); }
+
+#ifdef ADMUTIFY_REVIEW
+float MotionNow(HWND ctl, Channel channel) {
+    return g_motions[ctl].values[static_cast<size_t>(channel)].At(GetTickCount64());
+}
+
+float TextMotionNow(HWND ctl, const std::wstring& second) {
+    const MotionText& text = g_motions[ctl].text;
+    const float way = text.At(GetTickCount64());
+    return text.Shown() == second ? way : 1 - way;
+}
+#endif
 
 }  // namespace settings_ui

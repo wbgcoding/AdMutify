@@ -27,12 +27,53 @@ static void RoundedPath(Gdiplus::GraphicsPath& path, Gdiplus::RectF r, float rad
     path.CloseFigure();
 }
 
-// Anti-aliased rounded rectangle; the outline sits on the pixel grid so it stays one pixel wide.
-static void FillRounded(HDC dc, const RECT& rc, float radius, COLORREF fill, COLORREF border, float borderWidth = 1.0f) {
+static float Mix(float from, float to, float way) { return from + (to - from) * way; }
+
+static COLORREF MixColor(COLORREF from, COLORREF to, float way) {
+    return BlendColor(from, to, static_cast<int>(std::lround(way * 100)));
+}
+
+// How far the mouse is over a control and how far it is pressed.
+struct Touch {
+    float hover;
+    float press;
+    float Size(float rest, float hot, float pressed) const { return Mix(Mix(rest, hot, hover), pressed, press); }
+    COLORREF Color(COLORREF rest, COLORREF hot, COLORREF pressed) const {
+        return MixColor(MixColor(rest, hot, hover), pressed, press);
+    }
+    COLORREF AccentFill() const { return Color(ThemeAccent(), ThemeAccentHot(), ThemeAccentPressed()); }
+    COLORREF ControlFill() const { return Color(ThemeControl(), ThemeControlHot(), ThemeControlPressed()); }
+};
+static Touch TouchOf(HWND ctl, bool hot, bool pressed) {
+    return {Motion(ctl, Channel::Hover, hot), Motion(ctl, Channel::Press, pressed)};
+}
+
+// Draws the text of a control centred in the area. A new text rolls in from below while the old one leaves at the top.
+static void DrawRollingText(HDC dc, const RECT& area, HWND ctl) {
+    const MotionText& text = TextMotion(ctl);
+    const float way = text.At(GetTickCount64());
+    const int height = area.bottom - area.top;
+    const int shift = static_cast<int>(std::lround(way * height));
+    const int saved = SaveDC(dc);
+    if (shift < height) IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
+    auto draw = [&](const std::wstring& s, int offset) {
+        RECT rc = area;
+        OffsetRect(&rc, 0, offset);
+        DrawTextW(dc, s.c_str(), -1, &rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+    };
+    if (shift < height) draw(text.Leaving(), -shift);
+    draw(text.Shown(), height - shift);
+    RestoreDC(dc, saved);
+}
+
+// Anti-aliased rounded rectangle; the outline sits on the pixel grid so it stays one pixel wide. shrink pulls every
+// side in by that much.
+static void FillRounded(HDC dc, const RECT& rc, float radius, COLORREF fill, COLORREF border, float shrink = 0) {
     Gdiplus::Graphics g(dc);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    const float inset = borderWidth / 2;
-    Gdiplus::RectF r(rc.left + inset, rc.top + inset, rc.right - rc.left - borderWidth, rc.bottom - rc.top - borderWidth);
+    constexpr float borderWidth = 1.0f;
+    const float inset = borderWidth / 2 + shrink;
+    Gdiplus::RectF r(rc.left + inset, rc.top + inset, rc.right - rc.left - 2 * inset, rc.bottom - rc.top - 2 * inset);
     Gdiplus::GraphicsPath path;
     RoundedPath(path, r, radius);
     Gdiplus::SolidBrush brush(ToColor(fill));
@@ -52,6 +93,19 @@ static void StrokeRounded(HDC dc, const RECT& rc, float radius, COLORREF color, 
     g.DrawPath(&pen, &path);
 }
 
+static void TrackHover(HWND h, UINT msg) {
+    const int id = GetDlgCtrlID(h);
+    if (msg == WM_MOUSEMOVE) {
+        if (w.hotId == id) return;
+        w.hotId = id;
+        TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, h, 0};
+        TrackMouseEvent(&t);
+    } else if (w.hotId == id) {
+        w.hotId = 0;
+    }
+    InvalidateRect(h, nullptr, FALSE);
+}
+
 // Owner-drawn buttons get hover tracking, and Enter activates the focused one instead of the default button.
 LRESULT CALLBACK FlatButtonProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
     switch (msg) {
@@ -64,17 +118,7 @@ LRESULT CALLBACK FlatButtonProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, 
             InvalidateRect(h, nullptr, FALSE);
             return 0;
         case WM_MOUSEMOVE:
-            if (w.hotId != GetDlgCtrlID(h)) {
-                w.hotId = GetDlgCtrlID(h);
-                TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, h, 0};
-                TrackMouseEvent(&t);
-                InvalidateRect(h, nullptr, FALSE);
-            }
-            break;
-        case WM_MOUSELEAVE:
-            if (w.hotId == GetDlgCtrlID(h)) w.hotId = 0;
-            InvalidateRect(h, nullptr, FALSE);
-            break;
+        case WM_MOUSELEAVE: TrackHover(h, msg); break;
         case WM_LBUTTONDBLCLK:
             // Two quick clicks are two clicks, except on reset, where they would confirm it unseen.
             if (GetDlgCtrlID(h) != IDC_RESET) msg = WM_LBUTTONDOWN;
@@ -157,10 +201,10 @@ static void PaintCombo(HWND h, HDC target) {
     FillRect(dc, &rc, w.card);
     const bool enabled = IsWindowEnabled(h) != FALSE;
     const bool dropped = w.menuOpenId == GetDlgCtrlID(h);
-    const bool hot = w.hotId == GetDlgCtrlID(h);
-    COLORREF fill = dropped ? ThemeControlPressed() : (hot ? ThemeControlHot() : ThemeControl());
+    const float open = Motion(h, Channel::Open, dropped);
+    const Touch touch{Motion(h, Channel::Hover, w.hotId == GetDlgCtrlID(h)), open};
     const float radius = static_cast<float>(Scale(5));
-    FillRounded(dc, rc, radius, fill, ThemeControlBorder());
+    FillRounded(dc, rc, radius, touch.ControlFill(), ThemeControlBorder());
     const bool focus = GetFocus() == h && !(SendMessageW(h, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS);
     if (focus) StrokeRounded(dc, rc, radius, ThemeText(), static_cast<float>(Scale(2)));
 
@@ -187,7 +231,12 @@ static void PaintCombo(HWND h, HDC target) {
         const float cy = static_cast<float>(rc.top + rc.bottom) / 2.0f;
         const float half = chevW / 2.0f;
         const float drop = half / 2.0f;
-        Gdiplus::PointF pts[3] = {{cx - half, cy - drop}, {cx, cy + drop}, {cx + half, cy - drop}};
+        // While the menu is open the arrow points up; it turns around its middle.
+        const float turn = open * 3.14159265f;
+        const float c = std::cos(turn);
+        const float s = std::sin(turn);
+        auto point = [&](float x, float y) { return Gdiplus::PointF(cx + x * c - y * s, cy + x * s + y * c); };
+        const Gdiplus::PointF pts[3] = {point(-half, -drop), point(0, drop), point(half, -drop)};
         g.DrawLines(&pen, pts, 3);
     }
 
@@ -263,17 +312,7 @@ LRESULT CALLBACK ComboProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_
         }
         case WM_ERASEBKGND: return 1;
         case WM_MOUSEMOVE:
-            if (w.hotId != GetDlgCtrlID(h)) {
-                w.hotId = GetDlgCtrlID(h);
-                TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, h, 0};
-                TrackMouseEvent(&t);
-                InvalidateRect(h, nullptr, FALSE);
-            }
-            break;
-        case WM_MOUSELEAVE:
-            if (w.hotId == GetDlgCtrlID(h)) w.hotId = 0;
-            InvalidateRect(h, nullptr, FALSE);
-            break;
+        case WM_MOUSELEAVE: TrackHover(h, msg); break;
         case CB_SETCURSEL:
         case WM_SETFOCUS:
         case WM_KILLFOCUS:
@@ -286,7 +325,7 @@ LRESULT CALLBACK ComboProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_
 
 // Check box and radio button in the Windows 11 look: accent fill with a mark in the accent text colour while checked,
 // outlined box while unchecked.
-static void DrawCheckMark(HDC dc, const RECT& box, bool radio, bool checked, bool disabled, bool hot, bool pressed) {
+static void DrawCheckMark(HDC dc, const RECT& box, bool radio, float checked, bool disabled, const Touch& touch) {
     Gdiplus::Graphics g(dc);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     const float s = static_cast<float>((std::min)(box.right - box.left, box.bottom - box.top));
@@ -295,32 +334,41 @@ static void DrawCheckMark(HDC dc, const RECT& box, bool radio, bool checked, boo
     Gdiplus::GraphicsPath shape;
     if (radio) shape.AddEllipse(r);
     else RoundedPath(shape, r, s * 0.2f);
-    if (checked) {
-        const COLORREF fill = disabled ? ThemeDisabledText()
-                                       : (pressed ? ThemeAccentPressed() : (hot ? ThemeAccentHot() : ThemeAccent()));
-        const COLORREF mark = disabled ? ThemeCard() : ThemeAccentText();
-        Gdiplus::SolidBrush brush(ToColor(fill));
-        g.FillPath(&brush, &shape);
-        if (radio) {
-            const float d = s * (pressed ? 0.36f : (hot ? 0.52f : 0.44f));
-            Gdiplus::SolidBrush dot(ToColor(mark));
-            g.FillEllipse(&dot, box.left + (s - d) / 2, box.top + (s - d) / 2, d, d);
-        } else {
-            Gdiplus::Pen pen(ToColor(mark), s * 0.11f);
-            pen.SetStartCap(Gdiplus::LineCapRound);
-            pen.SetEndCap(Gdiplus::LineCapRound);
-            pen.SetLineJoin(Gdiplus::LineJoinRound);
-            const Gdiplus::PointF pts[3] = {{box.left + s * 0.27f, box.top + s * 0.52f},
-                                            {box.left + s * 0.43f, box.top + s * 0.68f},
-                                            {box.left + s * 0.74f, box.top + s * 0.35f}};
-            g.DrawLines(&pen, pts, 3);
-        }
-    } else {
-        const COLORREF fill = pressed ? ThemeControlPressed() : (hot ? ThemeControlHot() : ThemeControl());
-        Gdiplus::SolidBrush brush(ToColor(fill));
-        g.FillPath(&brush, &shape);
-        Gdiplus::Pen pen(ToColor(ThemeDisabledText()), bw);
+    const COLORREF fillOn = disabled ? ThemeDisabledText() : touch.AccentFill();
+    Gdiplus::SolidBrush brush(ToColor(MixColor(touch.ControlFill(), fillOn, checked)));
+    g.FillPath(&brush, &shape);
+    // The outline of the empty box fades out while the accent colour comes in.
+    if (const BYTE alpha = static_cast<BYTE>(std::lround(255 * (1 - checked)))) {
+        const COLORREF line = ThemeDisabledText();
+        Gdiplus::Pen pen(Gdiplus::Color(alpha, GetRValue(line), GetGValue(line), GetBValue(line)), bw);
         g.DrawPath(&pen, &shape);
+    }
+    if (checked <= 0) return;
+    const COLORREF mark = disabled ? ThemeCard() : ThemeAccentText();
+    if (radio) {
+        const float d = s * touch.Size(0.44f, 0.52f, 0.36f) * checked;
+        Gdiplus::SolidBrush dot(ToColor(mark));
+        g.FillEllipse(&dot, box.left + (s - d) / 2, box.top + (s - d) / 2, d, d);
+        return;
+    }
+    Gdiplus::Pen pen(ToColor(mark), s * 0.11f);
+    pen.SetStartCap(Gdiplus::LineCapRound);
+    pen.SetEndCap(Gdiplus::LineCapRound);
+    pen.SetLineJoin(Gdiplus::LineJoinRound);
+    // The mark is drawn like by hand: the short stroke down first, then the long one up.
+    constexpr float kFirstStroke = 0.35f;
+    const Gdiplus::PointF start(box.left + s * 0.27f, box.top + s * 0.52f);
+    const Gdiplus::PointF corner(box.left + s * 0.43f, box.top + s * 0.68f);
+    const Gdiplus::PointF end(box.left + s * 0.74f, box.top + s * 0.35f);
+    auto between = [](const Gdiplus::PointF& from, const Gdiplus::PointF& to, float way) {
+        return Gdiplus::PointF(Mix(from.X, to.X, way), Mix(from.Y, to.Y, way));
+    };
+    if (checked < kFirstStroke) {
+        const Gdiplus::PointF pts[2] = {start, between(start, corner, checked / kFirstStroke)};
+        g.DrawLines(&pen, pts, 2);
+    } else {
+        const Gdiplus::PointF pts[3] = {start, corner, between(corner, end, (checked - kFirstStroke) / (1 - kFirstStroke))};
+        g.DrawLines(&pen, pts, 3);
     }
 }
 
@@ -368,8 +416,7 @@ static void PaintSlider(HWND h, HDC target) {
     HBITMAP bmp = CreateCompatibleBitmap(target, cx, cy);
     HGDIOBJ oldBmp = SelectObject(dc, bmp);
     FillRect(dc, &rc, w.card);
-    const bool pressed = GetCapture() == h;
-    const bool hot = w.hotId == GetDlgCtrlID(h);
+    const Touch touch = TouchOf(h, w.hotId == GetDlgCtrlID(h), GetCapture() == h);
     const SliderGeometry geo = SliderGeometryOf(h);
     const float d = geo.d;
     const float left = geo.left;
@@ -396,7 +443,7 @@ static void PaintSlider(HWND h, HDC target) {
         g.FillEllipse(&outer, x - d / 2, mid - d / 2, d, d);
         Gdiplus::Pen ring(ToColor(ThemeControlBorder()), bw);
         g.DrawEllipse(&ring, x - d / 2 + bw / 2, mid - d / 2 + bw / 2, d - bw, d - bw);
-        const float inner = d * (pressed ? 0.4f : (hot ? 0.6f : 0.5f));
+        const float inner = d * touch.Size(0.5f, 0.6f, 0.4f);
         Gdiplus::SolidBrush dot(ToColor(accent));
         g.FillEllipse(&dot, x - inner / 2, mid - inner / 2, inner, inner);
         if (GetFocus() == h && !(SendMessageW(h, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
@@ -425,17 +472,7 @@ LRESULT CALLBACK SliderProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT
             return 0;
         }
         case WM_MOUSEMOVE:
-            if (w.hotId != GetDlgCtrlID(h)) {
-                w.hotId = GetDlgCtrlID(h);
-                TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, h, 0};
-                TrackMouseEvent(&t);
-                InvalidateRect(h, nullptr, FALSE);
-            }
-            break;
-        case WM_MOUSELEAVE:
-            if (w.hotId == GetDlgCtrlID(h)) w.hotId = 0;
-            InvalidateRect(h, nullptr, FALSE);
-            break;
+        case WM_MOUSELEAVE: TrackHover(h, msg); break;
         case WM_NCDESTROY: RemoveWindowSubclass(h, SliderProc, 2); break;
         default: break;
     }
@@ -507,7 +544,7 @@ LRESULT OnCustomDraw(NMCUSTOMDRAW* nm) {
         }
         RECT br{rc.left, rc.top + (rc.bottom - rc.top - box.cy) / 2, rc.left + box.cx, 0};
         br.bottom = br.top + box.cy;
-        DrawCheckMark(dc, br, radio, checked, disabled, hot, pressed);
+        DrawCheckMark(dc, br, radio, Motion(h, Channel::Check, checked), disabled, TouchOf(h, hot, pressed));
         TEXTMETRICW tm{};
         GetTextMetricsW(dc, &tm);
         RECT tr{br.right + tm.tmHeight / 2, rc.top, rc.right, rc.bottom};
@@ -547,31 +584,22 @@ void DrawButton(const DRAWITEMSTRUCT* di, bool accent) {
     FillRect(dc, &all, di->CtlID == IDC_MUSIC_PICK || di->CtlID == IDC_PREMIUM_SHOW ? w.card : w.bg);
     const bool pressed = (di->itemState & ODS_SELECTED) != 0;
     const bool hot = w.hotId == static_cast<int>(di->CtlID);
-    const bool critical = di->CtlID == IDC_RESET && w.resetArmed;
-    COLORREF fill;
-    COLORREF border;
-    if (critical) {
-        fill = ThemeCritical();
-        border = fill;
-    } else if (accent) {
-        fill = pressed ? ThemeAccentPressed() : (hot ? ThemeAccentHot() : ThemeAccent());
-        border = fill;
-    } else {
-        fill = pressed ? ThemeControlPressed() : (hot ? ThemeControlHot() : ThemeControl());
-        border = ThemeControlBorder();
-    }
+    const Touch touch = TouchOf(di->hwndItem, hot, pressed);
+    // The question before the reset turns the button red.
+    const float critical = Motion(di->hwndItem, Channel::Check, di->CtlID == IDC_RESET && w.resetArmed);
+    const COLORREF fill = MixColor(accent ? touch.AccentFill() : touch.ControlFill(), ThemeCritical(), critical);
+    const COLORREF border = accent ? fill : MixColor(ThemeControlBorder(), ThemeCritical(), critical);
     const int ring = Scale(3);
     RECT body = all;
     InflateRect(&body, -ring, -ring);
     const float radius = static_cast<float>(Scale(5));
-    FillRounded(dc, body, radius, fill, border);
+    // Pressed, the button dips a little; its text stays where it is.
+    FillRounded(dc, body, radius, fill, border, Scale(1) * touch.press);
     if (ShowFocus(di)) StrokeRounded(dc, all, radius + ring, ThemeText(), static_cast<float>(Scale(2)));
     HGDIOBJ oldFont = SelectObject(dc, w.font);
-    wchar_t text[256];
-    GetWindowTextW(di->hwndItem, text, static_cast<int>(std::size(text)));
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, critical ? ThemeCriticalText() : (accent ? ThemeAccentText() : ThemeText()));
-    DrawTextW(dc, text, -1, &body, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+    SetTextColor(dc, MixColor(accent ? ThemeAccentText() : ThemeText(), ThemeCriticalText(), critical));
+    DrawRollingText(dc, body, di->hwndItem);
     SelectObject(dc, oldFont);
     BitBlt(di->hDC, di->rcItem.left, di->rcItem.top, cx, cy, dc, 0, 0, SRCCOPY);
     SelectObject(dc, oldBmp);
@@ -600,7 +628,7 @@ void DrawToggle(const DRAWITEMSTRUCT* di) {
     FillRect(dc, &all, w.bg);
     const ToggleState state = ToggleNow();
     const bool pressed = (di->itemState & ODS_SELECTED) != 0;
-    const bool hot = w.hotId == static_cast<int>(di->CtlID);
+    const Touch touch = TouchOf(di->hwndItem, w.hotId == static_cast<int>(di->CtlID), pressed);
     HDC measure = dc;
     HGDIOBJ oldFont = SelectObject(measure, w.font);
     TEXTMETRICW tm{};
@@ -620,9 +648,7 @@ void DrawToggle(const DRAWITEMSTRUCT* di) {
         RoundedPath(path, r, radius - border / 2);
         // The colours fade over with the thumb's way.
         const int percentOn = static_cast<int>(std::lround(state.pos * 100));
-        const COLORREF onFill = pressed ? ThemeAccentPressed() : (hot ? ThemeAccentHot() : ThemeAccent());
-        const COLORREF offFill = pressed ? ThemeControlPressed() : (hot ? ThemeControlHot() : ThemeControl());
-        Gdiplus::SolidBrush brush(ToColor(BlendColor(offFill, onFill, percentOn)));
+        Gdiplus::SolidBrush brush(ToColor(BlendColor(touch.ControlFill(), touch.AccentFill(), percentOn)));
         g.FillPath(&brush, &path);
         if (percentOn < 100) {
             const COLORREF line = ThemeText();
@@ -631,7 +657,7 @@ void DrawToggle(const DRAWITEMSTRUCT* di) {
             g.DrawPath(&pen, &path);
         }
         // The knob grows a little under the mouse, like the Windows switch.
-        const float knobD = trackH * (hot && !pressed ? 0.62f : 0.54f);
+        const float knobD = trackH * touch.Size(0.54f, 0.62f, 0.54f);
         Gdiplus::SolidBrush knobBrush(ToColor(BlendColor(ThemeText(), ThemeAccentText(), percentOn)));
         Gdiplus::GraphicsPath knob;
         RoundedPath(knob, ToggleThumb(track, knobD, state), knobD / 2);
@@ -642,17 +668,54 @@ void DrawToggle(const DRAWITEMSTRUCT* di) {
         InflateRect(&focus, ring - Scale(1), ring - Scale(1));
         StrokeRounded(dc, focus, radius + ring, ThemeText(), static_cast<float>(Scale(2)));
     }
-    wchar_t text[64];
-    GetWindowTextW(di->hwndItem, text, static_cast<int>(std::size(text)));
-    RECT label{0, track.bottom + ring, cx, cy};
+    const RECT label{0, track.bottom + ring, cx, cy};
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, ThemeText());
-    DrawTextW(dc, text, -1, &label, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+    DrawRollingText(dc, label, di->hwndItem);
     SelectObject(measure, oldFont);
     BitBlt(di->hDC, di->rcItem.left, di->rcItem.top, cx, cy, dc, 0, 0, SRCCOPY);
     SelectObject(dc, oldBmp);
     DeleteObject(bmp);
     DeleteDC(dc);
+}
+
+// The status line: the old text fades out, then the new one in.
+static void PaintStatus(HWND h, HDC target) {
+    RECT rc;
+    GetClientRect(h, &rc);
+    HDC dc = CreateCompatibleDC(target);
+    HBITMAP bmp = CreateCompatibleBitmap(target, (std::max)(1L, rc.right), (std::max)(1L, rc.bottom));
+    HGDIOBJ oldBmp = SelectObject(dc, bmp);
+    FillRect(dc, &rc, w.bg);
+    HGDIOBJ oldFont = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(h, WM_GETFONT, 0, 0)));
+    const MotionText& text = TextMotion(h);
+    const float way = text.At(GetTickCount64());
+    const std::wstring& shown = way < 0.5f ? text.Leaving() : text.Shown();
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, MixColor(ThemeBackground(), ThemeText(), std::abs(way * 2 - 1)));
+    DrawTextW(dc, shown.c_str(), -1, &rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(dc, oldFont);
+    BitBlt(target, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, oldBmp);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+}
+
+LRESULT CALLBACK StatusProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
+    switch (msg) {
+        case WM_SETTEXT: return HandleQuietly(h, msg, wParam, lParam);
+        case WM_ERASEBKGND: return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(h, &ps);
+            PaintStatus(h, dc);
+            EndPaint(h, &ps);
+            return 0;
+        }
+        case WM_NCDESTROY: RemoveWindowSubclass(h, StatusProc, 1); break;
+        default: break;
+    }
+    return DefSubclassProc(h, msg, wParam, lParam);
 }
 
 void OnPaint(HWND hwnd) {
