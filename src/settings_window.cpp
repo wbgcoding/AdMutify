@@ -71,6 +71,26 @@ constexpr TipDef kTips[] = {
     {IDC_MODE_MUSIC, StrId::MusicHint},
 };
 
+// A greyed control gets no mouse input, Windows sends it to the window below: "Without tray icon" shows its hint through
+// this second tool on its area (kept in place by Layout).
+static TTTOOLINFOW DisabledHideTrayTip() {
+    TTTOOLINFOW ti{};
+    ti.cbSize = sizeof(ti);
+    ti.uFlags = TTF_SUBCLASS;
+    ti.hwnd = w.hwnd;
+    ti.uId = IDC_HIDETRAY;
+    ti.lpszText = const_cast<wchar_t*>(Str(StrId::OptHideTrayHint));
+    return ti;
+}
+
+void PlaceDisabledTip() {
+    if (!w.tip) return;
+    TTTOOLINFOW ti = DisabledHideTrayTip();
+    GetWindowRect(Ctl(IDC_HIDETRAY), &ti.rect);
+    MapWindowPoints(nullptr, w.hwnd, reinterpret_cast<POINT*>(&ti.rect), 2);
+    SendMessageW(w.tip, TTM_NEWTOOLRECTW, 0, reinterpret_cast<LPARAM>(&ti));
+}
+
 static HWND Make(const wchar_t* cls, int id, DWORD style) {
     return CreateWindowExW(0, cls, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | style, 0, 0, 10, 10, w.hwnd,
                            reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
@@ -157,6 +177,8 @@ static void CreateControls() {
         ti.uId = reinterpret_cast<UINT_PTR>(Ctl(IDC_MUSIC_PATH));
         ti.lpszText = const_cast<wchar_t*>(L"");
         SendMessageW(w.tip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&ti));
+        TTTOOLINFOW disabled = DisabledHideTrayTip();
+        SendMessageW(w.tip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&disabled));
     }
 }
 
@@ -235,6 +257,8 @@ static void ApplyTexts() {
             ti.lpszText = const_cast<wchar_t*>(Str(tip.text));
             SendMessageW(w.tip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&ti));
         }
+        TTTOOLINFOW disabled = DisabledHideTrayTip();
+        SendMessageW(w.tip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&disabled));
     }
     SetText(IDC_GROUP_ADS, Str(StrId::GroupAds));
     SetText(IDC_PREMIUM_HINT, Str(StrId::PremiumHint));

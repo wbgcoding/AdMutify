@@ -1,6 +1,5 @@
 #include "settings_ui.h"
 
-#include <cstdio>
 #include <vector>
 
 #include "app.h"
@@ -189,9 +188,6 @@ static bool MediaLevelShown() {
     return SendMessageW(Ctl(IDC_MEDIA), CB_GETCURSEL, 0, 0) == static_cast<LRESULT>(MediaMode::Lower);
 }
 
-// Center: middle of the monitor under the cursor. KeepFit: same top-left, pulled back into the monitor the window is
-// on. Keep: same top-left untouched, used after a DPI change where Windows already chose the spot; pulling the window
-// back there would move it to the old monitor and flip the scaling again.
 // density 0 is the normal layout; 1 to 3 tighten rows and gaps step by step while the window is taller than the
 // monitor's work area (high scaling, large text, small screens).
 constexpr int kMaxDensity = 3;
@@ -568,6 +564,7 @@ SIZE Layout(Placement placement, int density) {
     shape.choices = choices;
     const bool soft = BeginRows(shape, placement == Placement::KeepFit);
     ApplyPlan();
+    PlaceDisabledTip();
     if (!soft) SetWindowPos(w.hwnd, nullptr, x, yy, winW, winH, SWP_NOZORDER | SWP_NOACTIVATE);
     // The cards are drawn by the window itself, below the controls.
     for (size_t i = 0; i < std::size(w.cards); ++i) {

@@ -6,8 +6,6 @@
 #include <windowsx.h>
 
 #include <cmath>
-#include <cstdio>
-#include <utility>
 
 #include "app.h"
 #include "theme.h"
@@ -554,8 +552,7 @@ LRESULT OnCustomDraw(NMCUSTOMDRAW* nm) {
         if ((nm->uItemState & CDIS_FOCUS) && !(SendMessageW(h, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
             RECT fr = tr;
             DrawTextW(dc, text, -1, &fr, wrap | DT_LEFT | DT_NOPREFIX | DT_CALCRECT);
-            fr.left -= 2;
-            fr.right += 2;
+            InflateRect(&fr, Scale(2), 0);
             DrawFocusRect(dc, &fr);
         }
         result = CDRF_SKIPDEFAULT;

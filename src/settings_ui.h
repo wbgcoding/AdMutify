@@ -104,9 +104,8 @@ struct ComboDef {
     size_t count;
     StrId items[kComboMaxItems];
 };
-// The language box lists "System" (translated) and then each language by its own name; its entry order is the order of
-// the Language enum, so the selection index and the enum value are the same number (only LanguageIndex and LanguageAt in
-// settings_window.cpp rely on it).
+// The language box lists "System" (translated) and then each language by its own name; its entry order is
+// kLanguageMenuOrder (LanguageIndex and LanguageAt in settings_window.cpp translate).
 inline constexpr ComboDef kCombos[] = {
     {IDC_MEDIA, 4, {StrId::MediaOff, StrId::MediaLower, StrId::MediaMute, StrId::MediaPause}},
     {IDC_LANGUAGE, kLanguageCount, {StrId::LangSystem}},
@@ -135,6 +134,9 @@ struct ToggleState {
 // What moves softly in a control: mouse over it, pressed, checked (or waiting for the confirming click), menu open.
 enum class Channel { Hover, Press, Check, Open, Count };
 
+// Center: middle of the monitor under the cursor. KeepFit: same top-left, pulled back into the monitor the window is
+// on. Keep: same top-left untouched, used after a DPI change where Windows already chose the spot; pulling the window
+// back there would move it to the old monitor and flip the scaling again.
 enum class Placement { Center, KeepFit, Keep };
 
 // Rows that only exist with some choices: where they start, how tall they are, whether the layout has them.
@@ -174,6 +176,8 @@ void ApplyWindowIcons();
 void MakeFonts();
 void SetComboHeights();
 SIZE Layout(Placement placement, int density = 0);
+// Keeps the hint of the greyed "Without tray icon" on its place after a layout.
+void PlaceDisabledTip();
 SIZE MeasureForDpi(UINT dpi);
 
 // settings_motion.cpp
