@@ -23,6 +23,11 @@ All notable changes to this project are documented here. The format follows Keep
 - The ad counter no longer shows the new number for a moment before it rolls in.
 - When extra rows have rolled open or shut, the buttons and rows below no longer flash at the end.
 - Labels, check boxes and choices no longer flicker when they change or when the language is switched.
+- The hint for "Without tray icon" also shows while the option is greyed out.
+- An installer that needs AdMutify closed no longer leaves Spotify paused.
+- An installer for all users notices AdMutify running in another user's session, also when that user is no administrator.
+- An update without questions keeps the tray icon hidden if you chose that, and a portable installation next to a newer installed version is no longer refused.
+- The uninstaller names both folders it would delete: settings and logs.
 - No faint line of a card's old border stays behind when rows appear or disappear.
 
 ## [1.4.0] - 2026-12-23
