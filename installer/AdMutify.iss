@@ -243,6 +243,23 @@ begin
             (FindWindowByClassName('AdMutify.Msg') = 0);
 end;
 
+// A copy open here hides one in another session until it is closed, and the closed one may still be ending.
+function OtherSessionStaysOpen: Boolean;
+var
+  I: Integer;
+begin
+  Result := True;
+  for I := 1 to 20 do
+  begin
+    if not RunningInOtherSession then
+    begin
+      Result := False;
+      Exit;
+    end;
+    Sleep(100);
+  end;
+end;
+
 function CloseRunningApp: Boolean;
 var
   Wnd: HWND;
@@ -460,7 +477,7 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  I: Integer;
+  Code: Integer;
 begin
   Result := '';
   // A portable copy never goes into an installed folder. A silent setup has no folder page: it also needs a
@@ -487,15 +504,12 @@ begin
     Result := CustomMessage('CloseFailed');
     Exit;
   end;
-  // With a copy open here too, one in another session shows only now. The closed one may still be ending.
-  if not IsPortableMode then
+  if not IsPortableMode and OtherSessionStaysOpen then
   begin
-    for I := 1 to 20 do
-    begin
-      if not RunningInOtherSession then Exit;
-      Sleep(100);
-    end;
     Result := CustomMessage('RunningOtherSession');
+    // Nothing gets installed: the copy closed above comes back.
+    if WasRunning and FileExists(ExpandConstant('{app}\AdMutify.exe')) then
+      ExecAsOriginalUser(ExpandConstant('{app}\AdMutify.exe'), '--autostart', '', SW_SHOWNORMAL, ewNoWait, Code);
   end;
 end;
 
@@ -551,6 +565,13 @@ begin
       MsgBox(CustomMessage('CloseFailed'), mbError, MB_OK);
     Exit;
   end;
+  if OtherSessionStaysOpen then
+  begin
+    if not UninstallSilent then
+      MsgBox(CustomMessage('RunningOtherSession'), mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
   DeleteUserData := False;
   if not UninstallSilent then
     // The folders are named so an elevated uninstall shows which account's data it would delete.
@@ -595,5 +616,5 @@ var
   Code: Integer;
 begin
   if WasRunning and not UninstallStarted and not IsAdminInstallMode and not CheckForMutexes(AppMutexName) then
-    Exec(ExpandConstant('{app}\AdMutify.exe'), '', '', SW_SHOWNORMAL, ewNoWait, Code);
+    Exec(ExpandConstant('{app}\AdMutify.exe'), '--autostart', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
