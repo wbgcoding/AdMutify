@@ -156,9 +156,11 @@ void DoApply(Mode mode, int percent, Reason reason) {
 }
 
 void StartRestoreRetry() {
-    if (g.closing || g.restoreRetryRunning) return;
-    g.restoreRetryRunning = true;
+    if (g.closing) return;
+    // New records get the full number of tries, also when a retry is already running.
     g.restoreRetries = 0;
+    if (g.restoreRetryRunning) return;
+    g.restoreRetryRunning = true;
     SetTimer(g.hwnd, kTimerRestoreRetry, kRestoreRetryMs, nullptr);
 }
 
@@ -862,9 +864,9 @@ int RunApp(HINSTANCE inst, const AppOptions& options) {
     HANDLE mutex = CreateMutexW(nullptr, FALSE, MutexName());
     const unsigned long mutexErr = mutex ? 0 : GetLastError();
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
-        // The running instance may still be creating its window.
-        HWND other = FindWindowW(ClassName(), nullptr);
-        for (int i = 0; !other && i < 20; ++i) {
+        // The running instance may still be creating its window. A second autostart entry must not open one.
+        HWND other = options.autostart ? nullptr : FindWindowW(ClassName(), nullptr);
+        for (int i = 0; !options.autostart && !other && i < 20; ++i) {
             Sleep(100);
             other = FindWindowW(ClassName(), nullptr);
         }
