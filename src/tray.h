@@ -18,7 +18,7 @@ enum TrayCommand : UINT {
 // Returns false when the functions are not available.
 bool ApplyMenuAppMode(int mode);
 
-// Builds the popup menu (status line, enabled toggle, settings, exit); free it with DestroyTrayMenu.
+// Builds the popup menu; free it with DestroyTrayMenu.
 HMENU BuildTrayMenu(bool enabled, const std::wstring& status);
 // Same look as the tray menu: one checkable item per entry, command ids 1..count. minWidth in pixels,
 // dpi 0 = the monitor under the cursor.
