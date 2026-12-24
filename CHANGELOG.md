@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented here. The format follows Keep a Changelog; versions follow semantic versioning.
 
+## [Unreleased]
+
+### Changed
+- Buttons, choice boxes, sliders, check boxes and the on/off switch change softly under the mouse and when clicked: check marks draw themselves, the arrow of an open box turns, and changed texts roll or fade over. Everything changes at once when Windows animations are off.
+- When both the installed and the portable version start with Windows, the second one no longer opens the settings window at sign-in.
+- An installer started with `/PORTABLE=1` asks for the folder even if AdMutify is already installed.
+
+### Fixed
+- The left and right arrow keys open a choice box's menu instead of switching the language or the video reaction at once.
+- Your own music plays every track of a round once; before, a track could be skipped at the start of the next round.
+- Spotify no longer stays muted after a restart if the file with its saved volumes could not be read at first.
+- The portable version saves its settings when it lies directly on a drive such as `E:\`.
+- Screen readers name the on/off switch and the sliders.
+- Exiting from the tray menu also closes the note about a folder without music.
+- A crash report shown later carries the log lines of the run that crashed.
+- The ad counter no longer shows the new number for a moment before it rolls in.
+
 ## [1.4.0] - 2026-12-23
 
 ### Changed
