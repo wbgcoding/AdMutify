@@ -18,6 +18,7 @@ using std::min;
 }  // namespace Gdiplus
 #include <gdiplus.h>
 
+#include "frame_clock.h"
 #include "motion.h"
 #include "settings.h"
 #include "settings_window.h"
@@ -28,12 +29,13 @@ namespace settings_ui {
 // IDI_APP in app.rc.
 constexpr int kAppIconId = 1;
 constexpr UINT kMsgOpenCombo = WM_APP + 20;
+// The next frame of whatever moves in the window is due (frame_clock).
+constexpr UINT kMsgFrame = WM_APP + 21;
 // The video and language boxes stand alone in their cards and get a taller field; the music source keeps the
 // standard height of its row. The box drops the height again when it is moved, re-themed or gets a font, so the
 // wanted height is kept as a property and ComboProc puts it back.
 constexpr wchar_t kComboHeightProp[] = L"AdMutifyComboHeight";
 // The thumb of the on/off switch stretches while it travels and settles round at the other end.
-constexpr UINT_PTR kToggleTimer = 2;
 constexpr ULONGLONG kToggleMs = 220;
 
 struct Win {
@@ -130,9 +132,6 @@ struct ToggleState {
     float stretch = 0;
 };
 
-// Frame timer of a control, alive only while something in it moves.
-constexpr UINT_PTR kMotionTimer = 100;
-
 // What moves softly in a control: mouse over it, pressed, checked (or waiting for the confirming click), menu open.
 enum class Channel { Hover, Press, Check, Open, Count };
 
@@ -179,6 +178,7 @@ SIZE MeasureForDpi(UINT dpi);
 
 // settings_motion.cpp
 void UpdateCounterText(bool roll = false);
+void PaintBuffered(HWND h, HDC target, void (*paint)(HWND, HDC));
 LRESULT HandleQuietly(HWND h, UINT msg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK CounterProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR);
 ToggleState ToggleNow();
@@ -189,6 +189,10 @@ void SettleTexts();
 void ClearMotions();
 // Windows animations are on and the window can be seen.
 bool MotionAllowed();
+// Asks for the next frame.
+void NeedFrame();
+// Draws the next frame of everything that moves.
+void OnFrame();
 #ifdef ADMUTIFY_REVIEW
 // What the control shows right now; a text counts from 0 (first) to 1 (second), whichever way it changes.
 float MotionNow(HWND ctl, Channel channel);
@@ -204,6 +208,13 @@ void RunRows();
 void FinishRows();
 // Drops the motion where it is.
 void ClearRows();
+// Next frame of the rows; true while they go on.
+bool RowsFrame();
+// A control under the moving picture looks different now: brings the picture up to date.
+void RefreshInRows(HWND ctl);
+// Puts the whole laid out content on screen in one step instead of one control after the other. False when it cannot
+// (hidden window, high contrast); the window is then left as it is.
+bool ShowAtOnce();
 // The window is gone.
 void ForgetRows();
 #ifdef ADMUTIFY_REVIEW
@@ -219,6 +230,8 @@ LRESULT CALLBACK FlatButtonProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, 
 int ComboChrome();
 LRESULT CALLBACK ComboProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR);
 LRESULT CALLBACK SliderProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR);
+// Labels, check boxes and radio buttons: painted off screen first.
+LRESULT CALLBACK BufferedProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR);
 LRESULT CALLBACK StatusProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR);
 LRESULT OnCustomDraw(NMCUSTOMDRAW* nm);
 void DrawButton(const DRAWITEMSTRUCT* di, bool accent);

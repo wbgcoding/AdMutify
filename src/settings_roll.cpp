@@ -3,16 +3,12 @@
 
 #include "settings_ui.h"
 
-#include <dwmapi.h>
-
 #include "theme.h"
 
 namespace settings_ui {
 
 namespace {
 
-constexpr UINT_PTR kRowsTimer = 101;
-constexpr UINT kRowsFrameMs = 10;
 constexpr unsigned kRowsMs = 220;
 constexpr wchar_t kCoverClass[] = L"AdMutify.Cover";
 
@@ -149,6 +145,14 @@ bool ShowCover(Cover& cover, const RECT& rc) {
     return true;
 }
 
+void PrintControl(HDC dc, HWND ctl, const RECT& rc) {
+    const int saved = SaveDC(dc);
+    IntersectClipRect(dc, rc.left, rc.top, rc.right, rc.bottom);
+    SetViewportOrgEx(dc, rc.left, rc.top, nullptr);
+    SendMessageW(ctl, WM_PRINT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT | PRF_NONCLIENT | PRF_ERASEBKGND);
+    RestoreDC(dc, saved);
+}
+
 // Draws the window's content at its laid out size, also the part the window has no room for yet.
 bool DrawContent(Picture& picture, const RECT (&cards)[4], int width, int height) {
     if (!picture.Make(width, height)) return false;
@@ -159,11 +163,7 @@ bool DrawContent(Picture& picture, const RECT (&cards)[4], int width, int height
         RECT rc{};
         GetWindowRect(c, &rc);
         MapWindowPoints(nullptr, w.hwnd, reinterpret_cast<POINT*>(&rc), 2);
-        const int saved = SaveDC(dc);
-        IntersectClipRect(dc, rc.left, rc.top, rc.right, rc.bottom);
-        SetViewportOrgEx(dc, rc.left, rc.top, nullptr);
-        SendMessageW(c, WM_PRINT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT | PRF_NONCLIENT | PRF_ERASEBKGND);
-        RestoreDC(dc, saved);
+        PrintControl(dc, c, rc);
     }
     return true;
 }
@@ -252,23 +252,6 @@ bool Moving(ULONGLONG now) {
     return g.rolls[0].height.Moving(now) || g.rolls[1].height.Moving(now) || g.level.height.Moving(now);
 }
 
-void CALLBACK OnRowsFrame(HWND, UINT, UINT_PTR, DWORD) {
-    if (!g.active || !w.hwnd) return;
-    if (IsIconic(w.hwnd)) {
-        // Laid out again when it comes back.
-        ClearRows();
-        w.layoutStale = true;
-        return;
-    }
-    if (!Moving(GetTickCount64())) {
-        FinishRows();
-        return;
-    }
-    // In step with the screen: size and picture land in the same frame.
-    DwmFlush();
-    ShowFrame(GetTickCount64());
-}
-
 // Whether old turns into next by rolling groups of rows alone.
 bool OnlyRowsDiffer(const RowsShape& old, const RowsShape& next) {
     if (!old.width || old.width != next.width || old.density != next.density || old.dpi != next.dpi || old.premium != next.premium)
@@ -337,41 +320,101 @@ bool BeginRows(const RowsShape& wanted, bool allowed) {
     }
     g.active = true;
     g.shape = next;
-    const ULONGLONG now = GetTickCount64();
-    for (int i = 0; i < 2; ++i)
-        if (g.rolls[i].used) g.rolls[i].height.Go(static_cast<float>(OpenHeight(next.groups[i])), now, kRowsMs);
-    if (g.level.used) g.level.height.Go(next.levelOn ? levelHeight : 0.0f, now, kRowsMs);
     return true;
 }
 
-void RunRows() {
-    bool ok = DrawContent(g.content, w.cards, g.shape.width, g.shape.height);
+// What the opening rows look like, cut out of the content.
+static bool CutOpenRows() {
+    bool ok = true;
     for (int i = 0; i < 2; ++i)
         if (g.rolls[i].used && g.shape.groups[i].open) ok = ok && CutOut(g.rolls[i].rows, g.content, RowsRect(g.shape, i));
     if (g.level.used && g.shape.levelOn) ok = ok && CutOut(g.level.rows, g.content, g.shape.level);
-    if (!ok) {
+    return ok;
+}
+
+void RunRows() {
+    if (!DrawContent(g.content, w.cards, g.shape.width, g.shape.height) || !CutOpenRows()) {
         const int height = g.shape.height;
         ClearRows();
         SizeWindow(height);
         return;
     }
-    ShowFrame(GetTickCount64());
-    SetTimer(w.hwnd, kRowsTimer, kRowsFrameMs, &OnRowsFrame);
+    // The way starts once the pictures are drawn, or its first part would be skipped.
+    const ULONGLONG now = MotionClock();
+    for (int i = 0; i < 2; ++i)
+        if (g.rolls[i].used) g.rolls[i].height.Go(static_cast<float>(OpenHeight(g.shape.groups[i])), now, kRowsMs);
+    if (g.level.used) g.level.height.Go(g.shape.levelOn ? static_cast<float>(g.shape.level.bottom - g.shape.level.top) : 0.0f, now, kRowsMs);
+    ShowFrame(now);
+    NeedFrame();
+}
+
+bool RowsFrame() {
+    if (!g.active) return false;
+    if (IsIconic(w.hwnd)) {
+        // Laid out again when it comes back.
+        ClearRows();
+        w.layoutStale = true;
+        return false;
+    }
+    const ULONGLONG now = MotionClock();
+    if (!Moving(now)) {
+        FinishRows();
+        return false;
+    }
+    ShowFrame(now);
+    return true;
+}
+
+void RefreshInRows(HWND ctl) {
+    if (!g.active || !g.content || !(GetWindowLongPtrW(ctl, GWL_STYLE) & WS_VISIBLE)) return;
+    RECT rc{};
+    GetWindowRect(ctl, &rc);
+    MapWindowPoints(nullptr, w.hwnd, reinterpret_cast<POINT*>(&rc), 2);
+    PrintControl(g.content.Dc(), ctl, rc);
+    RECT both{};
+    bool inRows = g.level.used && g.shape.levelOn && IntersectRect(&both, &rc, &g.shape.level);
+    for (int i = 0; i < 2; ++i) {
+        const RECT rows = RowsRect(g.shape, i);
+        inRows = inRows || (g.rolls[i].used && g.shape.groups[i].open && IntersectRect(&both, &rc, &rows));
+    }
+    if (inRows) CutOpenRows();
+}
+
+bool ShowAtOnce() {
+    RECT client{};
+    GetClientRect(w.hwnd, &client);
+    Picture all;
+    if (!IsWindowVisible(w.hwnd) || IsIconic(w.hwnd) || IsHighContrast() || !DrawContent(all, w.cards, client.right, client.bottom))
+        return false;
+    // Not clipped by the controls: their pixels are part of the picture.
+    HDC dc = GetDCEx(w.hwnd, nullptr, DCX_CACHE);
+    if (!dc) return false;
+    BitBlt(dc, 0, 0, client.right, client.bottom, all.Dc(), 0, 0, SRCCOPY);
+    ReleaseDC(w.hwnd, dc);
+    RedrawWindow(w.hwnd, nullptr, nullptr, RDW_VALIDATE | RDW_NOERASE | RDW_ALLCHILDREN);
+    return true;
 }
 
 void FinishRows() {
     if (!g.active || !w.hwnd) return;
-    // Past every motion: the final size and the last picture, then the controls take over with the same pixels.
-    ShowFrame(GetTickCount64() + kRowsMs);
+    // Past every motion: the final size and the last picture.
+    ShowFrame(MotionClock() + kRowsMs);
 #ifdef ADMUTIFY_REVIEW
     if (g_beforeHandOver) g_beforeHandOver();
 #endif
+    // The covers go without a trace. Letting Windows uncover the controls would make them all draw themselves one
+    // after the other, which shows as a flash.
+    for (const Cover* cover : {&g.rows, &g.levelCover})
+        if (cover->hwnd)
+            SetWindowPos(cover->hwnd, nullptr, 0, 0, 0, 0,
+                         SWP_HIDEWINDOW | SWP_NOREDRAW | SWP_NOCOPYBITS | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    const bool shown = ShowAtOnce();
     ClearRows();
+    if (!shown) RedrawWindow(w.hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
     RedrawWindow(w.hwnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
 }
 
 void ClearRows() {
-    if (w.hwnd) KillTimer(w.hwnd, kRowsTimer);
     g.active = false;
     for (Cover* cover : {&g.rows, &g.levelCover}) {
         const HWND h = cover->hwnd;
@@ -399,7 +442,7 @@ void OnRowsHandOver(std::function<void()> look) { g_beforeHandOver = std::move(l
 
 float LevelRowNow() {
     if (!g.level.used) return g_last.levelOn ? 1.0f : 0.0f;
-    return g.level.height.At(GetTickCount64()) / static_cast<float>(g.shape.level.bottom - g.shape.level.top);
+    return g.level.height.At(MotionClock()) / static_cast<float>(g.shape.level.bottom - g.shape.level.top);
 }
 #endif
 

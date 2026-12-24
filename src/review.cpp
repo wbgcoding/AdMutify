@@ -837,6 +837,14 @@ void CALLBACK OnRecorderTick(HWND, UINT, UINT_PTR, DWORD) {
 
 std::vector<COLORREF> ShownPixels(HWND ctl);
 
+// Counts how often the window and its controls draw themselves.
+int g_paints = 0;
+LRESULT CALLBACK PaintCountProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_PAINT) ++g_paints;
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(h, PaintCountProc, 78);
+    return DefSubclassProc(h, msg, wParam, lParam);
+}
+
 // Records the soft changes of the controls: mouse over, pressed, checked, menu open, text, rows rolling open. Each goes there, back, there
 // again and turns around half way; saves the frames for the motion check (<name>.frames.json) and a picture from the
 // middle and the end of all together. With Windows animations off everything must change at once.
@@ -979,7 +987,7 @@ int RunMotionTest(const std::wstring& outDir) {
             expect(step < 0.6f, at + "jumps by " + std::to_string(step));
             phases += std::string(phases.empty() ? "" : ",") + "{\"name\":\"" + phase.name + "\",\"frames\":[" + frames + "]}";
         }
-        expect(!KillTimer(c.ctl, settings_ui::kMotionTimer), c.name + ": frame timer still runs at rest");
+        expect(!FramesRunning(), c.name + ": frames still run at rest");
         expect(!settings_ui::RowsMoving(), c.name + ": rows still on their way at rest");
         const std::string json = "{\"surface\":\"settings\",\"size\":\"default\",\"trigger\":\"" + c.name +
                                  "\",\"restores\":true,\"elements\":{\"v\":{\"name\":\"" + c.name + "\",\"parent\":\"\"}},\"phases\":[" +
@@ -1009,13 +1017,21 @@ int RunMotionTest(const std::wstring& outDir) {
     settings_ui::DisarmReset();
     choose(IDC_MODE_MUTE);
     PumpFor(500);
+    // A button that fades and rolls its text under the moving picture.
+    auto rollWithReset = [=] {
+        SettingsWindowArmReset();
+        PumpFor(400);
+        choose(IDC_MODE_MUTE);
+        settings_ui::DisarmReset();
+    };
     struct RowsStep {
         const char* name;
         std::function<void()> go;
     };
     const RowsStep steps[] = {{"music", [=] { choose(IDC_MODE_MUSIC); }},  {"video", [=] { video(MediaMode::Lower); }},
                               {"lower", [=] { choose(IDC_MODE_LOWER); }}, {"music2", [=] { choose(IDC_MODE_MUSIC); }},
-                              {"mute", [=] { choose(IDC_MODE_MUTE); }},   {"videooff", [=] { video(MediaMode::Off); }}};
+                              {"mute", [=] { choose(IDC_MODE_MUTE); }},   {"videooff", [=] { video(MediaMode::Off); }},
+                              {"music3", [=] { choose(IDC_MODE_MUSIC); }}, {"reset", [=] { rollWithReset(); }}};
     const auto differ = [](const std::vector<COLORREF>& a, const std::vector<COLORREF>& b) {
         if (a.size() != b.size()) return static_cast<size_t>(-1);
         size_t count = 0;
@@ -1040,6 +1056,8 @@ int RunMotionTest(const std::wstring& outDir) {
         snprintf(text, sizeof(text), "(%ld,%ld)-(%ld,%ld), first %06lx against %06lx", box.left, box.top, box.right, box.bottom, a[first], b[first]);
         return std::string(text);
     };
+    SetWindowSubclass(hwnd, PaintCountProc, 78, 0);
+    for (HWND c = GetWindow(hwnd, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) SetWindowSubclass(c, PaintCountProc, 78, 0);
     std::vector<std::vector<COLORREF>> soft;
     for (const RowsStep& step : steps) {
         step.go();
@@ -1047,7 +1065,10 @@ int RunMotionTest(const std::wstring& outDir) {
         bool taken = false;
         const ULONGLONG begin = GetTickCount64();
         std::vector<COLORREF> last;
-        settings_ui::OnRowsHandOver([&] { last = ShownPixels(hwnd); });
+        settings_ui::OnRowsHandOver([&] {
+            last = ShownPixels(hwnd);
+            g_paints = 0;
+        });
         // One message at a time: the next frame is always due already.
         while (settings_ui::RowsMoving() && GetTickCount64() - begin < 2000) {
             if (!taken && GetTickCount64() - begin >= 100) {
@@ -1063,9 +1084,14 @@ int RunMotionTest(const std::wstring& outDir) {
             }
         }
         settings_ui::OnRowsHandOver(nullptr);
+        // Each control drawing itself when the picture goes away would show as a flash.
+        expect(g_paints == 0, std::string("rows ") + step.name + ": " + std::to_string(g_paints) + " controls draw themselves at the hand-over");
         expect(taken, std::string("rows ") + step.name + ": no picture from the middle");
         const std::vector<COLORREF> now = ShownPixels(hwnd);
         PumpFor(300);
+        // What the controls draw themselves is what the picture left on screen.
+        RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        PumpFor(50);
         const std::vector<COLORREF> rest = ShownPixels(hwnd);
         expect(differ(last, now) == 0, std::string("rows ") + step.name + ": hand-over changes " + std::to_string(differ(last, now)) + " pixels");
         expect(differ(now, rest) == 0, std::string("rows ") + step.name + ": changes after the motion " + where(now, rest));
@@ -1118,7 +1144,7 @@ int RunMotionTest(const std::wstring& outDir) {
         c.back();
         RedrawWindow(c.ctl, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
         expect(c.now() == 0, c.name + ": changes back at once without animations");
-        expect(!KillTimer(c.ctl, settings_ui::kMotionTimer), c.name + ": no frame timer without animations");
+        expect(!FramesRunning(), c.name + ": no frames without animations");
     }
     setAnimations(animations);
     DestroyWindow(hwnd);
@@ -1197,6 +1223,18 @@ int RunFlashTest() {
             check(id, "disabled", [](HWND c) { EnableWindow(c, FALSE); });
             check(id, "enabled", [](HWND c) { EnableWindow(c, TRUE); });
         }
+        for (int id : {IDC_AUTOSTART, IDC_MODE_LOWER}) {
+            SetFocus(GetDlgItem(hwnd, IDC_CLOSE));
+            check(id, "checked", [](HWND c) { SendMessageW(c, BM_SETCHECK, BST_CHECKED, 0); });
+            check(id, "unchecked", [](HWND c) { SendMessageW(c, BM_SETCHECK, BST_UNCHECKED, 0); });
+            check(id, "pressed", [](HWND c) { SendMessageW(c, BM_SETSTATE, TRUE, 0); });
+            check(id, "released", [](HWND c) { SendMessageW(c, BM_SETSTATE, FALSE, 0); });
+            check(id, "text", [](HWND c) { SetWindowTextW(c, L"Another text"); });
+            check(id, "disabled", [](HWND c) { EnableWindow(c, FALSE); });
+            check(id, "enabled", [](HWND c) { EnableWindow(c, TRUE); });
+        }
+        for (int id : {IDC_ADS_CAPTION, IDC_GROUP_ADS, IDC_MEDIA_LABEL, IDC_MEDIA_PERCENT_VALUE, IDC_MUSIC_PATH})
+            check(id, "text", [](HWND c) { SetWindowTextW(c, L"Another text"); });
         DestroyWindow(hwnd);
         PumpFor(100);
     }

@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows Keep
 ### Changed
 - Buttons, choice boxes, sliders, check boxes and the on/off switch change softly under the mouse and when clicked: check marks draw themselves, the arrow of an open box turns, and changed texts roll or fade over. Everything changes at once when Windows animations are off.
 - Extra rows, such as the ones for your own music, roll open and shut, and the window grows and shrinks along with them.
+- All soft changes run at the refresh rate of the screen, so they stay even on fast monitors too.
 - When both the installed and the portable version start with Windows, the second one no longer opens the settings window at sign-in.
 - An installer started with `/PORTABLE=1` asks for the folder even if AdMutify is already installed.
 
@@ -20,6 +21,8 @@ All notable changes to this project are documented here. The format follows Keep
 - A crash report shown later carries the log lines of the run that crashed.
 - The focus frame around the on/off switch is round at its ends, without small spikes.
 - The ad counter no longer shows the new number for a moment before it rolls in.
+- When extra rows have rolled open or shut, the buttons and rows below no longer flash at the end.
+- Labels, check boxes and choices no longer flicker when they change or when the language is switched.
 - No faint line of a card's old border stays behind when rows appear or disappear.
 
 ## [1.4.0] - 2026-12-23

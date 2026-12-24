@@ -15,8 +15,6 @@
 
 namespace settings_ui {
 
-constexpr UINT_PTR kRollTimer = 1;
-constexpr UINT kRollFrameMs = 15;
 // Each changed digit rolls for kRollMs; when several change, the next one to the left starts kRollStaggerMs later.
 constexpr ULONGLONG kRollMs = 420;
 constexpr ULONGLONG kRollStaggerMs = 70;
@@ -37,12 +35,11 @@ void UpdateCounterText(bool roll) {
     if (text == w.countText && w.countRollStart == 0) return;
     if (roll && !w.countText.empty() && text != w.countText && IsWindowVisible(w.hwnd) && !IsIconic(w.hwnd) && AnimationsOn()) {
         w.countFrom = w.countText;
-        w.countRollStart = GetTickCount64();
-        SetTimer(ctl, kRollTimer, kRollFrameMs, nullptr);
+        w.countRollStart = MotionClock();
+        NeedFrame();
     } else {
         w.countFrom.clear();
         w.countRollStart = 0;
-        KillTimer(ctl, kRollTimer);
     }
     w.countText = text;
     // The window text stays the plain number for UI Automation and screen readers.
@@ -52,14 +49,11 @@ void UpdateCounterText(bool roll) {
 
 // Draws the counter centred like the static would, rolling the digits that differ from countFrom. Both numbers are
 // aligned at their right end, so unchanged digits stay in place; the digits of Segoe UI share one width.
-static void PaintCounter(HWND h, HDC target) {
+static void PaintCounter(HWND h, HDC dc) {
     RECT rc;
     GetClientRect(h, &rc);
     const int cx = rc.right;
     const int cy = rc.bottom;
-    HDC dc = CreateCompatibleDC(target);
-    HBITMAP bmp = CreateCompatibleBitmap(target, std::max(cx, 1), std::max(cy, 1));
-    HGDIOBJ oldBmp = SelectObject(dc, bmp);
     FillRect(dc, &rc, w.bg);
     HGDIOBJ oldFont = SelectObject(dc, w.bigFont);
     SetBkMode(dc, TRANSPARENT);
@@ -81,7 +75,7 @@ static void PaintCounter(HWND h, HDC target) {
     } else {
         const std::wstring& from = w.countFrom;
         const std::vector<int> fromX = widths(from);
-        const ULONGLONG elapsed = GetTickCount64() - w.countRollStart;
+        const ULONGLONG elapsed = MotionClock() - w.countRollStart;
         const size_t positions = std::max(to.size(), from.size());
         int order = 0;
         bool running = false;
@@ -109,12 +103,21 @@ static void PaintCounter(HWND h, HDC target) {
         if (!running) {
             w.countRollStart = 0;
             w.countFrom.clear();
-            KillTimer(h, kRollTimer);
         }
     }
     SelectObject(dc, oldFont);
-    BitBlt(target, 0, 0, cx, cy, dc, 0, 0, SRCCOPY);
-    SelectObject(dc, oldBmp);
+}
+
+// Draws a control off screen and puts it on screen in one step.
+void PaintBuffered(HWND h, HDC target, void (*paint)(HWND, HDC)) {
+    RECT rc{};
+    GetClientRect(h, &rc);
+    HDC dc = CreateCompatibleDC(target);
+    HBITMAP bmp = CreateCompatibleBitmap(target, std::max(1L, rc.right), std::max(1L, rc.bottom));
+    HGDIOBJ old = SelectObject(dc, bmp);
+    paint(h, dc);
+    BitBlt(target, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, old);
     DeleteObject(bmp);
     DeleteDC(dc);
 }
@@ -135,38 +138,26 @@ LRESULT CALLBACK CounterProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UIN
         // The static would show the new number at once, before it rolls in.
         case WM_SETTEXT: return HandleQuietly(h, msg, wParam, lParam);
         case WM_ERASEBKGND: return 1;
+        case WM_PRINTCLIENT: PaintBuffered(h, reinterpret_cast<HDC>(wParam), PaintCounter); return 0;
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC dc = BeginPaint(h, &ps);
-            PaintCounter(h, dc);
+            PaintBuffered(h, dc, PaintCounter);
             EndPaint(h, &ps);
             return 0;
         }
-        case WM_TIMER:
-            if (wParam == kRollTimer) {
-                // Minimized, the window gets no paint that would end the roll.
-                if (IsIconic(w.hwnd)) {
-                    w.countRollStart = 0;
-                    w.countFrom.clear();
-                    KillTimer(h, kRollTimer);
-                }
-                InvalidateRect(h, nullptr, FALSE);
-                return 0;
-            }
-            break;
         case WM_NCDESTROY: RemoveWindowSubclass(h, CounterProc, 1); break;
     }
     return DefSubclassProc(h, msg, wParam, lParam);
 }
 
-constexpr UINT kToggleFrameMs = 15;
 // Longest stretch, as a share of the thumb's diameter.
 constexpr float kToggleStretch = 0.6f;
 
 ToggleState ToggleNow() {
     const float target = w.toggleOn ? 1.0f : 0.0f;
     if (!w.toggleStart) return {target, 0};
-    const float t = std::min(1.0f, static_cast<float>(GetTickCount64() - w.toggleStart) / kToggleMs);
+    const float t = std::min(1.0f, static_cast<float>(MotionClock() - w.toggleStart) / kToggleMs);
     const float eased = t * t * (3 - 2 * t);
     const float way = std::abs(target - w.toggleFrom);
     return {w.toggleFrom + (target - w.toggleFrom) * eased,
@@ -183,11 +174,10 @@ void UpdateToggle() {
     if (MotionAllowed()) {
         w.toggleFrom = now.pos;
         w.toggleStretchFrom = now.stretch;
-        w.toggleStart = GetTickCount64();
-        SetTimer(ctl, kToggleTimer, kToggleFrameMs, nullptr);
+        w.toggleStart = MotionClock();
+        NeedFrame();
     } else {
         w.toggleStart = 0;
-        KillTimer(ctl, kToggleTimer);
     }
     InvalidateRect(ctl, nullptr, FALSE);
 }
@@ -199,6 +189,8 @@ struct ControlMotion {
     std::array<bool, static_cast<size_t>(Channel::Count)> known{};
     MotionText text;
     bool textKnown = false;
+    // Still to be drawn, the last frame at its end included.
+    bool live = false;
 
     bool Moving(ULONGLONG now) const {
         if (text.Moving(now)) return true;
@@ -207,18 +199,54 @@ struct ControlMotion {
 };
 static std::map<HWND, ControlMotion> g_motions;
 
-constexpr UINT kMotionFrameMs = 15;
 constexpr UINT kStateMs = 120;
 constexpr UINT kCheckMs = 150;
 constexpr UINT kTextMs = 200;
 
-static void CALLBACK OnMotionFrame(HWND ctl, UINT, UINT_PTR timer, DWORD) {
-    const auto it = g_motions.find(ctl);
-    // Minimized, the control gets no paint; the values run out by themselves.
-    if (it == g_motions.end() || IsIconic(w.hwnd) || !it->second.Moving(GetTickCount64())) KillTimer(ctl, timer);
-    // Windows fades check boxes and radio buttons on its own and would skip our frames meanwhile.
-    BufferedPaintStopAllAnimations(ctl);
+void NeedFrame() { StartFrames(w.hwnd, kMsgFrame); }
+
+// Shows the new look of a control within this frame.
+static void DrawFrame(HWND ctl) {
     InvalidateRect(ctl, nullptr, FALSE);
+    UpdateWindow(ctl);
+    RefreshInRows(ctl);
+}
+
+void OnFrame() {
+    if (!w.hwnd || !FramesRunning()) return;
+    // Minimized, nothing is painted; the values run out by themselves.
+    if (IsIconic(w.hwnd)) {
+        w.countRollStart = 0;
+        w.countFrom.clear();
+        w.toggleStart = 0;
+        for (auto& [ctl, motion] : g_motions) motion.live = false;
+        RowsFrame();
+        InvalidateRect(w.hwnd, nullptr, FALSE);
+        StopFrames();
+        return;
+    }
+    const ULONGLONG now = MotionClock();
+    // Painting may add an entry: collected first, drawn then.
+    std::vector<HWND> due;
+    for (auto& [ctl, motion] : g_motions) {
+        if (!motion.live) continue;
+        motion.live = motion.Moving(now);
+        due.push_back(ctl);
+    }
+    for (HWND ctl : due) {
+        // Windows fades check boxes and radio buttons on its own and would skip our frames meanwhile.
+        BufferedPaintStopAllAnimations(ctl);
+        DrawFrame(ctl);
+    }
+    if (w.toggleStart) {
+        if (now - w.toggleStart >= kToggleMs) w.toggleStart = 0;
+        DrawFrame(Ctl(IDC_ENABLED));
+    }
+    // Its paint ends the roll.
+    if (w.countRollStart) DrawFrame(Ctl(IDC_ADS_COUNT));
+    bool more = RowsFrame() || w.toggleStart || w.countRollStart;
+    for (const auto& [ctl, motion] : g_motions) more = more || motion.live;
+    if (!more) StopFrames();
 }
 
 // How far the control has reached the state (0 = off, 1 = on). The first look shows it at once.
@@ -227,14 +255,17 @@ float Motion(HWND ctl, Channel channel, bool on) {
     const size_t i = static_cast<size_t>(channel);
     MotionValue& value = motion.values[i];
     const float target = on ? 1.0f : 0.0f;
-    const ULONGLONG now = GetTickCount64();
+    const ULONGLONG now = MotionClock();
     if (!motion.known[i]) {
         motion.known[i] = true;
         value.Set(target);
     } else if (value.Target() != target) {
         const bool soft = MotionAllowed();
         value.Go(target, now, soft ? (channel == Channel::Check ? kCheckMs : kStateMs) : 0);
-        if (soft) SetTimer(ctl, kMotionTimer, kMotionFrameMs, &OnMotionFrame);
+        if (soft) {
+            motion.live = true;
+            NeedFrame();
+        }
     }
     return value.At(now);
 }
@@ -249,8 +280,11 @@ const MotionText& TextMotion(HWND ctl) {
         motion.text.Set(text);
     } else if (motion.text.Shown() != text) {
         const bool soft = MotionAllowed();
-        motion.text.Go(text, GetTickCount64(), soft ? kTextMs : 0);
-        if (soft) SetTimer(ctl, kMotionTimer, kMotionFrameMs, &OnMotionFrame);
+        motion.text.Go(text, MotionClock(), soft ? kTextMs : 0);
+        if (soft) {
+            motion.live = true;
+            NeedFrame();
+        }
     }
     return motion.text;
 }
@@ -260,16 +294,19 @@ void SettleTexts() {
     for (auto& [ctl, motion] : g_motions) motion.textKnown = false;
 }
 
-void ClearMotions() { g_motions.clear(); }
+void ClearMotions() {
+    g_motions.clear();
+    StopFrames();
+}
 
 #ifdef ADMUTIFY_REVIEW
 float MotionNow(HWND ctl, Channel channel) {
-    return g_motions[ctl].values[static_cast<size_t>(channel)].At(GetTickCount64());
+    return g_motions[ctl].values[static_cast<size_t>(channel)].At(MotionClock());
 }
 
 float TextMotionNow(HWND ctl, const std::wstring& second) {
     const MotionText& text = g_motions[ctl].text;
-    const float way = text.At(GetTickCount64());
+    const float way = text.At(MotionClock());
     return text.Shown() == second ? way : 1 - way;
 }
 #endif

@@ -52,7 +52,7 @@ static Touch TouchOf(HWND ctl, bool hot, bool pressed) {
 // Draws the text of a control centred in the area. A new text rolls in from below while the old one leaves at the top.
 static void DrawRollingText(HDC dc, const RECT& area, HWND ctl) {
     const MotionText& text = TextMotion(ctl);
-    const float way = text.At(GetTickCount64());
+    const float way = text.At(MotionClock());
     const int height = area.bottom - area.top;
     const int shift = static_cast<int>(std::lround(way * height));
     const int saved = SaveDC(dc);
@@ -110,14 +110,6 @@ static void TrackHover(HWND h, UINT msg) {
 // Owner-drawn buttons get hover tracking, and Enter activates the focused one instead of the default button.
 LRESULT CALLBACK FlatButtonProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
     switch (msg) {
-        case WM_TIMER:
-            if (wParam != kToggleTimer) break;
-            if (IsIconic(w.hwnd) || GetTickCount64() - w.toggleStart >= kToggleMs) {
-                w.toggleStart = 0;
-                KillTimer(h, kToggleTimer);
-            }
-            InvalidateRect(h, nullptr, FALSE);
-            return 0;
         case WM_MOUSEMOVE:
         case WM_MOUSELEAVE: TrackHover(h, msg); break;
         case WM_LBUTTONDBLCLK:
@@ -683,35 +675,56 @@ void DrawToggle(const DRAWITEMSTRUCT* di) {
 }
 
 // The status line: the old text fades out, then the new one in.
-static void PaintStatus(HWND h, HDC target) {
+static void PaintStatus(HWND h, HDC dc) {
     RECT rc;
     GetClientRect(h, &rc);
-    HDC dc = CreateCompatibleDC(target);
-    HBITMAP bmp = CreateCompatibleBitmap(target, (std::max)(1L, rc.right), (std::max)(1L, rc.bottom));
-    HGDIOBJ oldBmp = SelectObject(dc, bmp);
     FillRect(dc, &rc, w.bg);
     HGDIOBJ oldFont = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(h, WM_GETFONT, 0, 0)));
     const MotionText& text = TextMotion(h);
-    const float way = text.At(GetTickCount64());
+    const float way = text.At(MotionClock());
     const std::wstring& shown = way < 0.5f ? text.Leaving() : text.Shown();
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, MixColor(ThemeBackground(), ThemeText(), std::abs(way * 2 - 1)));
     DrawTextW(dc, shown.c_str(), -1, &rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
     SelectObject(dc, oldFont);
-    BitBlt(target, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
-    SelectObject(dc, oldBmp);
-    DeleteObject(bmp);
-    DeleteDC(dc);
+}
+
+// The system's own drawing on the ground the control stands on.
+static void PaintSystemLook(HWND h, HDC dc) {
+    RECT rc{};
+    GetClientRect(h, &rc);
+    const LRESULT ground = SendMessageW(w.hwnd, WM_CTLCOLORSTATIC, reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(h));
+    if (ground) FillRect(dc, &rc, reinterpret_cast<HBRUSH>(ground));
+    DefSubclassProc(h, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+}
+
+LRESULT CALLBACK BufferedProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
+    switch (msg) {
+        case WM_SETTEXT: return HandleQuietly(h, msg, wParam, lParam);
+        case WM_ERASEBKGND: return 1;
+        case WM_PRINTCLIENT: PaintSystemLook(h, reinterpret_cast<HDC>(wParam)); return 0;
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(h, &ps);
+            PaintBuffered(h, dc, PaintSystemLook);
+            EndPaint(h, &ps);
+            return 0;
+        }
+        case WM_NCDESTROY: RemoveWindowSubclass(h, BufferedProc, 1); break;
+        default: break;
+    }
+    return DefSubclassProc(h, msg, wParam, lParam);
 }
 
 LRESULT CALLBACK StatusProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
     switch (msg) {
         case WM_SETTEXT: return HandleQuietly(h, msg, wParam, lParam);
         case WM_ERASEBKGND: return 1;
+        case WM_PRINTCLIENT: PaintBuffered(h, reinterpret_cast<HDC>(wParam), PaintStatus); return 0;
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC dc = BeginPaint(h, &ps);
-            PaintStatus(h, dc);
+            PaintBuffered(h, dc, PaintStatus);
             EndPaint(h, &ps);
             return 0;
         }

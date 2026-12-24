@@ -575,11 +575,14 @@ SIZE Layout(Placement placement, int density) {
         RECT changed{};
         UnionRect(&changed, &w.shownCards[i], &w.cards[i]);
         w.shownCards[i] = w.cards[i];
+        // Rolling rows cover everything that changes.
+        if (soft) continue;
         // The smoothed border reaches one pixel past the right and the bottom edge.
         InflateRect(&changed, 1, 1);
         RedrawWindow(w.hwnd, &changed, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
     }
     if (soft) RunRows();
+    else if (GetUpdateRect(w.hwnd, nullptr, FALSE)) ShowAtOnce();
     RedrawWindow(w.hwnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
     return SIZE{winW, winH};
 }

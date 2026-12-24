@@ -79,42 +79,52 @@ static HWND Make(const wchar_t* cls, int id, DWORD style) {
 // Layout repaints only what it moves; new texts and fonts need the whole window.
 static void InvalidateAll() { RedrawWindow(w.hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN); }
 
-void SetText(int id, const wchar_t* text) { SetWindowTextW(Ctl(id), text); }
+// Setting the same text again would make the control draw itself once more.
+void SetText(int id, const wchar_t* text) {
+    HWND ctl = Ctl(id);
+    const int length = GetWindowTextLengthW(ctl);
+    std::wstring current(static_cast<size_t>(length) + 1, L'\0');
+    current.resize(static_cast<size_t>(GetWindowTextW(ctl, current.data(), length + 1)));
+    if (current != text) SetWindowTextW(ctl, text);
+}
+
+// A label, check box or radio button with the system's look, drawn without flicker.
+static void MakeBuffered(const wchar_t* cls, int id, DWORD style) { SetWindowSubclass(Make(cls, id, style), BufferedProc, 1, 0); }
 
 static void CreateControls() {
     // Header: the on/off button, right of it the status, the counter and its caption.
     SetWindowSubclass(Make(L"BUTTON", IDC_ENABLED, BS_OWNERDRAW | WS_TABSTOP), FlatButtonProc, 1, 0);
     SetWindowSubclass(Make(L"STATIC", IDC_STATUS, SS_CENTER | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOPREFIX), StatusProc, 1, 0);
     SetWindowSubclass(Make(L"STATIC", IDC_ADS_COUNT, SS_CENTER | SS_NOPREFIX), CounterProc, 1, 0);
-    Make(L"STATIC", IDC_ADS_CAPTION, SS_CENTER | SS_CENTERIMAGE | SS_NOPREFIX);
-    Make(L"STATIC", IDC_GROUP_ADS, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
+    MakeBuffered(L"STATIC", IDC_ADS_CAPTION, SS_CENTER | SS_CENTERIMAGE | SS_NOPREFIX);
+    MakeBuffered(L"STATIC", IDC_GROUP_ADS, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
     // Shown instead of the ad choices while Spotify runs a Premium account.
-    Make(L"STATIC", IDC_PREMIUM_HINT, SS_LEFT | SS_NOPREFIX);
+    MakeBuffered(L"STATIC", IDC_PREMIUM_HINT, SS_LEFT | SS_NOPREFIX);
     SetWindowSubclass(Make(L"BUTTON", IDC_PREMIUM_SHOW, BS_OWNERDRAW | WS_TABSTOP), FlatButtonProc, 1, 0);
-    Make(L"BUTTON", IDC_MODE_MUTE, BS_AUTORADIOBUTTON | BS_MULTILINE | WS_GROUP | WS_TABSTOP);
-    Make(L"BUTTON", IDC_MODE_LOWER, BS_AUTORADIOBUTTON);
-    Make(L"BUTTON", IDC_MODE_MUSIC, BS_AUTORADIOBUTTON | BS_MULTILINE);
+    MakeBuffered(L"BUTTON", IDC_MODE_MUTE, BS_AUTORADIOBUTTON | BS_MULTILINE | WS_GROUP | WS_TABSTOP);
+    MakeBuffered(L"BUTTON", IDC_MODE_LOWER, BS_AUTORADIOBUTTON);
+    MakeBuffered(L"BUTTON", IDC_MODE_MUSIC, BS_AUTORADIOBUTTON | BS_MULTILINE);
     Make(TRACKBAR_CLASSW, IDC_PERCENT, TBS_HORZ | TBS_NOTICKS | WS_GROUP | WS_TABSTOP);
-    Make(L"STATIC", IDC_PERCENT_VALUE, SS_RIGHT | SS_CENTERIMAGE | SS_NOPREFIX);
-    Make(L"STATIC", IDC_MUSIC_LABEL, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
+    MakeBuffered(L"STATIC", IDC_PERCENT_VALUE, SS_RIGHT | SS_CENTERIMAGE | SS_NOPREFIX);
+    MakeBuffered(L"STATIC", IDC_MUSIC_LABEL, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
     SetWindowSubclass(Make(L"COMBOBOX", IDC_MUSIC, CBS_DROPDOWNLIST | WS_VSCROLL | WS_GROUP | WS_TABSTOP), ComboProc, 1, 0);
     // SS_NOTIFY for the tooltip with the full path; long paths are shortened in the middle.
-    Make(L"STATIC", IDC_MUSIC_PATH, SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY | SS_NOPREFIX | SS_PATHELLIPSIS);
+    MakeBuffered(L"STATIC", IDC_MUSIC_PATH, SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY | SS_NOPREFIX | SS_PATHELLIPSIS);
     SetWindowSubclass(Make(L"BUTTON", IDC_MUSIC_PICK, BS_OWNERDRAW | WS_GROUP | WS_TABSTOP), FlatButtonProc, 1, 0);
-    Make(L"STATIC", IDC_MUSIC_VOLUME_LABEL, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
+    MakeBuffered(L"STATIC", IDC_MUSIC_VOLUME_LABEL, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
     Make(TRACKBAR_CLASSW, IDC_MUSIC_VOLUME, TBS_HORZ | TBS_NOTICKS | WS_GROUP | WS_TABSTOP);
-    Make(L"STATIC", IDC_MUSIC_VOLUME_VALUE, SS_RIGHT | SS_CENTERIMAGE | SS_NOPREFIX);
+    MakeBuffered(L"STATIC", IDC_MUSIC_VOLUME_VALUE, SS_RIGHT | SS_CENTERIMAGE | SS_NOPREFIX);
     // SS_NOTIFY lets the label receive the mouse for its tooltip.
-    Make(L"STATIC", IDC_MEDIA_LABEL, SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY | SS_NOPREFIX);
+    MakeBuffered(L"STATIC", IDC_MEDIA_LABEL, SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY | SS_NOPREFIX);
     SetWindowSubclass(Make(L"COMBOBOX", IDC_MEDIA, CBS_DROPDOWNLIST | WS_VSCROLL | WS_GROUP | WS_TABSTOP), ComboProc, 1, 0);
-    Make(L"STATIC", IDC_MEDIA_PERCENT_LABEL, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
+    MakeBuffered(L"STATIC", IDC_MEDIA_PERCENT_LABEL, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
     Make(TRACKBAR_CLASSW, IDC_MEDIA_PERCENT, TBS_HORZ | TBS_NOTICKS | WS_GROUP | WS_TABSTOP);
-    Make(L"STATIC", IDC_MEDIA_PERCENT_VALUE, SS_RIGHT | SS_CENTERIMAGE | SS_NOPREFIX);
-    Make(L"STATIC", IDC_LANGUAGE_LABEL, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
+    MakeBuffered(L"STATIC", IDC_MEDIA_PERCENT_VALUE, SS_RIGHT | SS_CENTERIMAGE | SS_NOPREFIX);
+    MakeBuffered(L"STATIC", IDC_LANGUAGE_LABEL, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
     SetWindowSubclass(Make(L"COMBOBOX", IDC_LANGUAGE, CBS_DROPDOWNLIST | WS_VSCROLL | WS_GROUP | WS_TABSTOP),
                       ComboProc, 1, 0);
-    Make(L"BUTTON", IDC_AUTOSTART, BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP);
-    Make(L"BUTTON", IDC_HIDETRAY, BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP);
+    MakeBuffered(L"BUTTON", IDC_AUTOSTART, BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP);
+    MakeBuffered(L"BUTTON", IDC_HIDETRAY, BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP);
     // Selectable for copying, but no tab stop: it has no label, so keyboard focus there would read as an unnamed field.
     Make(L"EDIT", IDC_VERSION, ES_READONLY | ES_CENTER | ES_AUTOHSCROLL);
     SetWindowSubclass(Make(L"BUTTON", IDC_RESET, BS_OWNERDRAW | WS_TABSTOP), FlatButtonProc, 1, 0);
@@ -506,7 +516,9 @@ static void OnCommand(int id, int code) {
             if (code == BN_CLICKED) {
                 w.premiumExpanded = true;
                 Layout(Placement::KeepFit);
-                SetFocus(CheckedModeRadio());
+                HWND radio = CheckedModeRadio();
+                SetFocus(radio);
+                RefreshInRows(radio);
             }
             break;
         case IDC_MUSIC_PICK:
@@ -601,6 +613,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_MEASUREITEM:
             if (TrayMenuMeasure(reinterpret_cast<MEASUREITEMSTRUCT*>(lParam))) return TRUE;
             break;
+        case kMsgFrame:
+            OnFrame();
+            FrameDone();
+            return 0;
         case WM_COMMAND: OnCommand(LOWORD(wParam), HIWORD(wParam)); return 0;
         case WM_HSCROLL: OnScroll(reinterpret_cast<HWND>(lParam), LOWORD(wParam)); return 0;
         case DM_GETDEFID: return MAKELRESULT(IDC_CLOSE, DC_HASDEFID);
