@@ -439,7 +439,8 @@ struct AdMusicPlayer::Impl {
             haveNextRound = false;
             nextRound.clear();
         }
-        if (list.Empty() || ++errors >= kMaxErrors) {
+        // While fading out after the ad no other track is opened.
+        if (!active || list.Empty() || ++errors >= kMaxErrors) {
             ReleaseEngine(false);
             return;
         }
