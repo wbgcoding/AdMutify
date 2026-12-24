@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cwctype>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -85,6 +86,7 @@ namespace wmc = winrt::Windows::Media::Control;
 
 constexpr DWORD kRequestRetryMs = 2000;
 constexpr DWORD kRequestRetryMaxMs = 5 * 60 * 1000;
+constexpr DWORD kServiceCheckMs = 60 * 1000;
 
 struct MediaSession::Impl {
     struct Watched {
@@ -96,18 +98,18 @@ struct MediaSession::Impl {
     HWND notify = nullptr;
     UINT message = 0;
     std::thread thread;
-    HANDLE wake = nullptr;
+    // Shared with the event handlers: one may still run after it was revoked.
+    std::shared_ptr<void> wake;
     HANDLE stop = nullptr;
     mutable std::mutex mutex;
     MediaTrack snapshot;
     bool failureLogged = false;
 
     Impl() {
-        wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr)) wake.reset(event, CloseHandle);
         stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     }
     ~Impl() {
-        if (wake) CloseHandle(wake);
         if (stop) CloseHandle(stop);
     }
 
@@ -157,11 +159,11 @@ struct MediaSession::Impl {
         // Each handler is revoked on its own: a failure on the first must not leave the second behind.
         if (w.session) {
             try {
-                w.session.MediaPropertiesChanged(w.props);
+                if (w.props) w.session.MediaPropertiesChanged(w.props);
             } catch (...) {
             }
             try {
-                w.session.PlaybackInfoChanged(w.playback);
+                if (w.playback) w.session.PlaybackInfoChanged(w.playback);
             } catch (...) {
             }
         }
@@ -169,11 +171,17 @@ struct MediaSession::Impl {
     }
 
     void Refresh(const wmc::GlobalSystemMediaTransportControlsSessionManager& manager, std::vector<Watched>& watched) {
-        const HANDLE wakeLocal = wake;
+        const auto poke = [event = wake](auto&&, auto&&) { SetEvent(event.get()); };
         std::vector<wmc::GlobalSystemMediaTransportControlsSession> spotify;
         if (auto sessions = manager.GetSessions())
-            for (auto const& s : sessions)
-                if (s && IsSpotify(s)) spotify.push_back(s);
+            for (auto const& s : sessions) {
+                // A session that is just ending must not hide the others.
+                try {
+                    if (s && IsSpotify(s)) spotify.push_back(s);
+                } catch (const winrt::hresult_error& e) {
+                    LogFailure(e.code());
+                }
+            }
 
         // Drop watches of sessions that are gone, add the new ones.
         for (size_t i = watched.size(); i-- > 0;) {
@@ -186,16 +194,18 @@ struct MediaSession::Impl {
             }
         }
         for (auto const& s : spotify) {
-            bool known = false;
-            for (auto const& w : watched)
-                if (w.session == s) known = true;
-            if (known) continue;
-            Watched w;
-            w.session = s;
-            w.props = s.MediaPropertiesChanged([wakeLocal](auto&&, auto&&) { SetEvent(wakeLocal); });
-            // Listed before the second registration, so a failure there still gets the first handler revoked.
-            watched.push_back(std::move(w));
-            watched.back().playback = s.PlaybackInfoChanged([wakeLocal](auto&&, auto&&) { SetEvent(wakeLocal); });
+            auto w = std::find_if(watched.begin(), watched.end(), [&](const Watched& known) { return known.session == s; });
+            if (w == watched.end()) {
+                watched.push_back(Watched{s});
+                w = watched.end() - 1;
+            }
+            // A registration that failed is tried again at the next refresh.
+            try {
+                if (!w->props) w->props = s.MediaPropertiesChanged(poke);
+                if (!w->playback) w->playback = s.PlaybackInfoChanged(poke);
+            } catch (const winrt::hresult_error& e) {
+                LogFailure(e.code());
+            }
         }
 
         if (spotify.empty()) {
@@ -218,15 +228,22 @@ struct MediaSession::Impl {
             LogFailure(static_cast<int32_t>(E_FAIL));
             return;
         }
+        // Back here means the media service went away: a new manager is needed, the old one never answers again.
+        while (WatchService())
+            if (WaitForSingleObject(stop, kRequestRetryMs) != WAIT_TIMEOUT) break;
+        winrt::uninit_apartment();
+    }
+
+    // Watches the sessions until the stop (false) or until the media service fails (true).
+    bool WatchService() {
         std::vector<Watched> watched;
         wmc::GlobalSystemMediaTransportControlsSessionManager manager{nullptr};
         winrt::event_token sessionsToken{};
-        const HANDLE wakeLocal = wake;
         // Right after signing in the media service may not answer yet: ask again, less and less often.
         for (DWORD wait = kRequestRetryMs;; wait = std::min(wait * 2, kRequestRetryMaxMs)) {
             try {
                 manager = wmc::GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
-                if (manager) sessionsToken = manager.SessionsChanged([wakeLocal](auto&&, auto&&) { SetEvent(wakeLocal); });
+                if (manager) sessionsToken = manager.SessionsChanged([event = wake](auto&&, auto&&) { SetEvent(event.get()); });
             } catch (const winrt::hresult_error& e) {
                 LogFailure(e.code());
                 manager = nullptr;
@@ -237,14 +254,16 @@ struct MediaSession::Impl {
             if (manager || WaitForSingleObject(stop, wait) != WAIT_TIMEOUT) break;
         }
 
-        const HANDLE handles[2] = {stop, wake};
+        const HANDLE handles[2] = {stop, wake.get()};
         bool first = true;
-        while (manager) {
+        bool failed = false;
+        while (manager && !failed) {
             // A stop that came in while the manager was requested must not start another blocking read.
             if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) break;
             if (!first) {
-                DWORD w = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
-                if (w != WAIT_OBJECT_0 + 1) break;
+                // A service that ended sends no event: the timeout finds out.
+                DWORD w = WaitForMultipleObjects(2, handles, FALSE, kServiceCheckMs);
+                if (w != WAIT_OBJECT_0 + 1 && w != WAIT_TIMEOUT) break;
             }
             first = false;
             try {
@@ -252,6 +271,7 @@ struct MediaSession::Impl {
             } catch (const winrt::hresult_error& e) {
                 LogFailure(e.code());
                 Publish(MediaTrack{});
+                failed = !Answers(manager);
             } catch (const std::exception&) {
                 LogFailure(static_cast<int32_t>(E_FAIL));
                 Publish(MediaTrack{});
@@ -266,8 +286,16 @@ struct MediaSession::Impl {
             } catch (...) {
             }
         }
-        manager = nullptr;
-        winrt::uninit_apartment();
+        return failed;
+    }
+
+    static bool Answers(const wmc::GlobalSystemMediaTransportControlsSessionManager& manager) {
+        try {
+            static_cast<void>(manager.GetSessions());
+            return true;
+        } catch (const winrt::hresult_error&) {
+            return false;
+        }
     }
 };
 
