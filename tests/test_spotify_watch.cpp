@@ -52,6 +52,23 @@ TEST_INTEGRATION(spotify_watch_full_rescan_asks_ruled_out_windows_again) {
     CHECK(watch.Title() == L"Artist - Song");
     CHECK(seen == L"Artist - Song");
 
+    // A new title arrives through the window hook, without a rescan.
+    SetWindowTextW(hwnd, L"Artist - Next Song");
+    for (int i = 0; i < 200 && seen != L"Artist - Next Song"; ++i) {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+        Sleep(10);
+    }
+    CHECK(seen == L"Artist - Next Song");
+    CHECK(watch.Title() == L"Artist - Next Song");
+
+    // Stopped, it knows no window any more; started again, it finds the same one.
+    watch.Stop();
+    CHECK(watch.MainWindow() == nullptr);
+    CHECK(watch.Title().empty());
+    CHECK(watch.Start([&](const std::wstring& title) { seen = title; }));
+    CHECK(watch.MainWindow() == hwnd);
+
     // A window that is gone is dropped and the title goes empty.
     DestroyWindow(hwnd);
     watch.RescanIfStale();

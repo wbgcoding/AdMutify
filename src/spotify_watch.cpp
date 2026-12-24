@@ -66,8 +66,13 @@ static bool QueryTarget(DWORD pid, bool& lookupFailed) {
         return it->second.match;
     }
 
-    bool match = IsSpotifyProcessName(ImageFileName(h));
+    const std::wstring image = ImageFileName(h);
     CloseHandle(h);
+    if (image.empty()) {
+        lookupFailed = true;
+        return false;
+    }
+    const bool match = IsSpotifyProcessName(image);
 
     if (haveTimes) {
         if (g_cache.size() >= kMaxCacheEntries) g_cache.clear();
@@ -180,6 +185,8 @@ void SpotifyWatch::Stop() {
     hookRange_ = nullptr;
     lastChange_.clear();
     rejected_.clear();
+    main_ = nullptr;
+    title_.clear();
     if (g_instance == this) g_instance = nullptr;
 }
 
