@@ -360,13 +360,19 @@ int RunComboKeysTest() {
     expectSame("wheel");
     SendMessageW(combo, WM_CHAR, L'p', 0);
     expectSame("letter");
-    g_menuSeen = false;
-    SetTimer(nullptr, 0, 400, &CloseMenuSoon);
-    SendMessageW(combo, WM_KEYDOWN, VK_DOWN, 0);
-    expectSame("down arrow");
-    if (!g_menuSeen) {
-        Print("down arrow did not open the menu\n");
-        ++failures;
+    const std::pair<WPARAM, const char*> keys[] = {
+        {VK_DOWN, "down arrow"}, {VK_LEFT, "left arrow"}, {VK_RIGHT, "right arrow"}, {VK_END, "end key"}};
+    for (const auto& [key, name] : keys) {
+        g_menuSeen = false;
+        const UINT_PTR timer = SetTimer(nullptr, 0, 400, &CloseMenuSoon);
+        SendMessageW(combo, WM_KEYDOWN, key, 0);
+        expectSame(name);
+        PumpFor(300);
+        KillTimer(nullptr, timer);
+        if (!g_menuSeen) {
+            Print(std::string(name) + " did not open the menu\n");
+            ++failures;
+        }
     }
     DestroyWindow(hwnd);
     PumpFor(100);

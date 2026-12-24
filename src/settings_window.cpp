@@ -23,6 +23,7 @@ using std::min;
 #include <gdiplus.h>
 
 #include "ad_music.h"
+#include "accessible.h"
 #include "app.h"
 #include "autostart.h"
 #include "stats.h"
@@ -61,6 +62,8 @@ struct Win {
     // The music picker while it is open, so an exit can cancel it before COM is shut down.
     IFileOpenDialog* picker = nullptr;
     bool pickerCancelled = false;
+    // The "no music in this folder" note is open instead of the picker itself.
+    bool pickerNote = false;
     HWND closeAfterPicker = nullptr;
     // Control id of the box whose menu is open, 0 when none.
     int menuOpenId = 0;
@@ -143,14 +146,6 @@ constexpr SliderDef kSliders[] = {
     {IDC_MEDIA_PERCENT, IDC_MEDIA_PERCENT_VALUE, &Settings::mediaPercent, 90},
     {IDC_MUSIC_VOLUME, IDC_MUSIC_VOLUME_VALUE, &Settings::adMusicVolume, 100},
 };
-
-// The slider a trackbar, value label or (video and music slider) left label belongs to; null for other controls.
-const SliderDef* SliderFor(int id) {
-    for (const SliderDef& s : kSliders)
-        if (s.track == id || s.value == id) return &s;
-    if (id == IDC_MEDIA_PERCENT_LABEL) return &kSliders[1];
-    return id == IDC_MUSIC_VOLUME_LABEL ? &kSliders[2] : nullptr;
-}
 
 const ComboDef* ComboFor(int id) {
     for (const ComboDef& c : kCombos)
@@ -430,13 +425,6 @@ void UpdatePercentLabels() {
     }
 }
 
-// A slider works only while its choice is active; its labels turn grey with it.
-void UpdateSliderEnabled(const Settings& s) {
-    EnableWindow(Ctl(IDC_PERCENT), s.mode == Mode::Lower);
-    EnableWindow(Ctl(IDC_MEDIA_PERCENT), s.media == MediaMode::Lower);
-    for (int id : {IDC_PERCENT_VALUE, IDC_MEDIA_PERCENT_LABEL, IDC_MEDIA_PERCENT_VALUE}) InvalidateRect(Ctl(id), nullptr, TRUE);
-}
-
 // Starting without a tray icon only matters while AdMutify starts with Windows; the choice keeps its value.
 void LoadAutostart() {
     const bool on = IsAutostartEnabled();
@@ -565,8 +553,21 @@ void PaintCounter(HWND h, HDC target) {
     DeleteDC(dc);
 }
 
+// Lets the system control handle a message without drawing. Some messages make it paint its own look straight to the
+// screen (a choice box its blue selection, a static its new text), which would flash before our paint covers it.
+LRESULT HandleQuietly(HWND h, UINT msg, WPARAM wParam, LPARAM lParam) {
+    const bool shown = (GetWindowLongPtrW(h, GWL_STYLE) & WS_VISIBLE) != 0;
+    if (shown) DefWindowProcW(h, WM_SETREDRAW, FALSE, 0);
+    const LRESULT r = DefSubclassProc(h, msg, wParam, lParam);
+    if (shown) DefWindowProcW(h, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(h, nullptr, FALSE);
+    return r;
+}
+
 LRESULT CALLBACK CounterProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
     switch (msg) {
+        // The static would show the new number at once, before it rolls in.
+        case WM_SETTEXT: return HandleQuietly(h, msg, wParam, lParam);
         case WM_ERASEBKGND: return 1;
         case WM_PAINT: {
             PAINTSTRUCT ps;
@@ -646,7 +647,10 @@ void UpdateToggle() {
 void UpdateStatusText() {
     const bool enabled = CurrentSettings().enabled;
     UpdateToggle();
-    SetTextIfChanged(IDC_ENABLED, Str(enabled ? StrId::ToggleOn : StrId::ToggleOff));
+    const wchar_t* state = Str(enabled ? StrId::ToggleOn : StrId::ToggleOff);
+    SetTextIfChanged(IDC_ENABLED, state);
+    // The state word alone does not tell a screen reader what is switched.
+    SetAccessibleName(Ctl(IDC_ENABLED), std::wstring(L"AdMutify: ") + state);
     // Before the first state check (review shots) there is no status yet.
     SetTextIfChanged(IDC_STATUS, CurrentStatus().empty() ? Str(SpotifyPremium() ? StrId::StatusPremium : StrId::StatusActive)
                                                         : CurrentStatus().c_str());
@@ -685,6 +689,10 @@ void ApplyTexts() {
     SetText(IDC_MEDIA_LABEL, Str(StrId::MediaLabel));
     SetText(IDC_MEDIA_PERCENT, Str(StrId::MediaPercentLabel));
     SetText(IDC_MEDIA_PERCENT_LABEL, Str(StrId::MediaPercentLabel));
+    // UI Automation takes no name from the window text of a slider.
+    SetAccessibleName(Ctl(IDC_PERCENT), Str(StrId::ModeLower));
+    SetAccessibleName(Ctl(IDC_MUSIC_VOLUME), Str(StrId::MusicVolumeLabel));
+    SetAccessibleName(Ctl(IDC_MEDIA_PERCENT), Str(StrId::MediaPercentLabel));
     SetText(IDC_LANGUAGE_LABEL, Str(StrId::LanguageLabel));
     for (const ComboDef& def : kCombos) FillCombo(def);
     SetText(IDC_RESET, Str(w.resetArmed ? StrId::ResetConfirm : StrId::ResetButton));
@@ -1187,7 +1195,6 @@ void LoadFromSettings() {
     SendMessageW(Ctl(IDC_MUSIC), CB_SETCURSEL, static_cast<WPARAM>(s.adMusic), 0);
     SendMessageW(Ctl(IDC_MUSIC_VOLUME), TBM_SETPOS, TRUE, s.adMusicVolume);
     UpdateMusicPath();
-    UpdateSliderEnabled(s);
     UpdatePercentLabels();
     w.loading = false;
 }
@@ -1294,7 +1301,9 @@ std::wstring PickMusicPath(AdMusic mode, const std::wstring& current) {
             break;
         const std::wstring text =
             FormatText(Str(StrId::ErrMusicEmpty), MusicTypeList(ResolveLanguage(CurrentSettings().language)).c_str());
+        w.pickerNote = true;
         MessageBoxW(w.hwnd, text.c_str(), L"AdMutify", MB_OK | MB_ICONWARNING);
+        w.pickerNote = false;
         result.clear();
     }
     w.picker = nullptr;
@@ -1363,7 +1372,6 @@ void OnCommand(int id, int code) {
         case IDC_MODE_LOWER:
             if (code == BN_CLICKED) {
                 s.mode = id == IDC_MODE_LOWER ? Mode::Lower : Mode::Mute;
-                UpdateSliderEnabled(s);
                 CommitSettings(s);
                 if (!w.hwnd) return;
                 Layout(Placement::KeepFit);
@@ -1374,7 +1382,6 @@ void OnCommand(int id, int code) {
                 // Only switches the mode; the source rows below pick the file or folder. Without one an ad stays
                 // muted in silence.
                 s.mode = Mode::Music;
-                UpdateSliderEnabled(s);
                 CommitSettings(s);
                 if (!w.hwnd) return;
                 UpdateMusicPath();
@@ -1395,7 +1402,6 @@ void OnCommand(int id, int code) {
             if (code == CBN_SELCHANGE) {
                 int sel = static_cast<int>(SendMessageW(Ctl(id), CB_GETCURSEL, 0, 0));
                 s.media = sel > 0 && sel < static_cast<int>(ComboFor(id)->count) ? static_cast<MediaMode>(sel) : MediaMode::Off;
-                UpdateSliderEnabled(s);
                 CommitSettings(s);
                 if (!w.hwnd) return;
                 Layout(Placement::KeepFit);
@@ -1556,7 +1562,6 @@ void ShowComboMenu(HWND combo) {
     SendMessageW(w.hwnd, WM_COMMAND, MAKEWPARAM(id, CBN_SELCHANGE), reinterpret_cast<LPARAM>(combo));
 }
 
-// A closed choice box is drawn as a rounded field.
 // Inner layout of a closed choice box: text padding on both sides and the chevron with its gap to the text.
 int ComboPadX() { return Scale(11); }
 int ComboChevronW() { return Scale(10); }
@@ -1564,6 +1569,7 @@ int ComboChevronGap() { return Scale(6); }
 // Width a box needs beyond its text.
 int ComboChrome() { return 2 * ComboPadX() + ComboChevronW() + ComboChevronGap(); }
 
+// A closed choice box is drawn as a rounded field.
 void PaintCombo(HWND h, HDC target) {
     RECT rc;
     GetClientRect(h, &rc);
@@ -1613,17 +1619,6 @@ void PaintCombo(HWND h, HDC target) {
     DeleteDC(dc);
 }
 
-// Lets the system box handle a message without drawing: on a new choice or focus it paints its own look (a blue
-// selection) straight to the screen, which would flash before PaintCombo covers it.
-LRESULT ComboQuietly(HWND h, UINT msg, WPARAM wParam, LPARAM lParam) {
-    const bool shown = (GetWindowLongPtrW(h, GWL_STYLE) & WS_VISIBLE) != 0;
-    if (shown) DefWindowProcW(h, WM_SETREDRAW, FALSE, 0);
-    const LRESULT r = DefSubclassProc(h, msg, wParam, lParam);
-    if (shown) DefWindowProcW(h, WM_SETREDRAW, TRUE, 0);
-    InvalidateRect(h, nullptr, FALSE);
-    return r;
-}
-
 LRESULT CALLBACK ComboProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
     switch (msg) {
         case WM_LBUTTONDOWN:
@@ -1643,6 +1638,8 @@ LRESULT CALLBACK ComboProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_
                 case VK_F4:
                 case VK_UP:
                 case VK_DOWN:
+                case VK_LEFT:
+                case VK_RIGHT:
                 case VK_HOME:
                 case VK_END:
                 case VK_PRIOR:
@@ -1703,7 +1700,7 @@ LRESULT CALLBACK ComboProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_
         case WM_SETFOCUS:
         case WM_KILLFOCUS:
         case WM_ENABLE:
-        case WM_UPDATEUISTATE: return ComboQuietly(h, msg, wParam, lParam);
+        case WM_UPDATEUISTATE: return HandleQuietly(h, msg, wParam, lParam);
         default: break;
     }
     return DefSubclassProc(h, msg, wParam, lParam);
@@ -1793,7 +1790,6 @@ void PaintSlider(HWND h, HDC target) {
     HBITMAP bmp = CreateCompatibleBitmap(target, cx, cy);
     HGDIOBJ oldBmp = SelectObject(dc, bmp);
     FillRect(dc, &rc, w.card);
-    const bool disabled = !IsWindowEnabled(h);
     const bool pressed = GetCapture() == h;
     const bool hot = w.hotId == GetDlgCtrlID(h);
     const SliderGeometry geo = SliderGeometryOf(h);
@@ -1806,7 +1802,7 @@ void PaintSlider(HWND h, HDC target) {
         Gdiplus::Graphics g(dc);
         g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         const float t = static_cast<float>((std::max)(2, Scale(4)));
-        const COLORREF accent = disabled ? ThemeDisabledText() : ThemeAccent();
+        const COLORREF accent = ThemeAccent();
         Gdiplus::GraphicsPath rest;
         RoundedPath(rest, Gdiplus::RectF(left, mid - t / 2, right - left, t), t / 2);
         Gdiplus::SolidBrush restBrush(ToColor(BlendColor(ThemeDisabledText(), ThemeCard(), 35)));
@@ -2005,8 +2001,6 @@ void DrawButton(const DRAWITEMSTRUCT* di, bool accent) {
     DeleteDC(dc);
 }
 
-// The on/off switch: a pill track (accent fill with a light knob on the right while on, outline with the knob on the
-// left while off) and the state word below it. Drawn off screen like the buttons.
 // Thumb of the on/off switch inside its track.
 Gdiplus::RectF ToggleThumb(const RECT& track, float diameter, const ToggleState& state) {
     const float height = static_cast<float>(track.bottom - track.top);
@@ -2016,6 +2010,8 @@ Gdiplus::RectF ToggleThumb(const RECT& track, float diameter, const ToggleState&
     return {track.left + gap + room * state.pos, track.top + gap, width, diameter};
 }
 
+// The on/off switch: a pill track (accent fill with a light knob on the right while on, outline with the knob on the
+// left while off) and the state word below it. Drawn off screen like the buttons.
 void DrawToggle(const DRAWITEMSTRUCT* di) {
     const int cx = di->rcItem.right - di->rcItem.left;
     const int cy = di->rcItem.bottom - di->rcItem.top;
@@ -2106,8 +2102,6 @@ bool OnCard(int id) { return id != IDC_GROUP_ADS && id != IDC_VERSION && id != I
 LRESULT OnCtlColor(HDC dc, HWND ctl) {
     int id = GetDlgCtrlID(ctl);
     COLORREF text = ThemeText();
-    if (const SliderDef* slider = SliderFor(id); slider && id != slider->track && !IsWindowEnabled(Ctl(slider->track)))
-        text = ThemeDisabledText();
     if (id == IDC_MUSIC_PATH && CurrentSettings().adMusicPath.empty()) text = ThemeDisabledText();
     if (id == IDC_ADS_COUNT) text = IsHighContrast() ? ThemeText() : ThemeAccentOnBackground();
     if (id == IDC_ADS_CAPTION) text = ThemeDisabledText();
@@ -2284,6 +2278,11 @@ bool SettingsWindowCancelPicker(HWND closeAfter) {
     if (!w.picker) return false;
     w.pickerCancelled = true;
     w.closeAfterPicker = closeAfter;
+    if (w.pickerNote) {
+        HWND note = GetLastActivePopup(w.hwnd);
+        if (note && note != w.hwnd) PostMessageW(note, WM_CLOSE, 0, 0);
+        return true;
+    }
     // Close only works from inside the dialog's own callbacks; a Cancel command to its window works from anywhere.
     IOleWindow* ole = nullptr;
     HWND dialog = nullptr;
