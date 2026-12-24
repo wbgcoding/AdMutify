@@ -55,6 +55,9 @@ struct CrashStartupPlan {
     bool deferFlag = false;    // a fresh crash: rename the flag to crashed.seen, show it at the normal place
 };
 CrashStartupPlan PlanCrashStartup(bool seenExists, bool flagExists);
+// Pure part: how many starts back the crashed run of a leftover crashed.seen lies. Every start that put the
+// report off again added a line to it.
+int CrashSeenRunsBack(std::string_view seenText);
 // Call at start, after the first log line. A report left over from a start that crashed again before reaching
 // its dialog is shown now; every other report waits for ShowCrashDialogIfNeeded, after the volume restore. A fresh
 // crashed.flag is renamed to crashed.seen so a crash during the rest of the start-up cannot hide the report.

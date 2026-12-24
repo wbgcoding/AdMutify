@@ -505,12 +505,20 @@ CrashStartupPlan PlanCrashStartup(bool seenExists, bool flagExists) {
     return plan;
 }
 
+constexpr std::string_view kSeenDeferred = "deferred=1";
+
+int CrashSeenRunsBack(std::string_view seenText) {
+    int runs = 1;
+    for (size_t at = seenText.find(kSeenDeferred); at != std::string_view::npos; at = seenText.find(kSeenDeferred, at + 1)) ++runs;
+    return runs;
+}
+
 void CrashStartupBegin() {
     std::string seen;
     const bool seenExists = ReadFileUtf8(CrashSeenPath(), seen);
     const CrashStartupPlan plan = PlanCrashStartup(seenExists, CrashFlagExists());
-    // The report in crashed.seen was left by the previous start, so its crashed run is one start further back.
-    g_reportRunsBack = 1;
+    // The report in crashed.seen was left by an earlier start, so its crashed run is at least one start further back.
+    g_reportRunsBack = CrashSeenRunsBack(seen);
     if (plan.showSeenNow) {
         PruneDumps();
         ShowCrashDialog(CrashFlagMeansNotRestored(seen));
@@ -520,6 +528,7 @@ void CrashStartupBegin() {
         // crashed.seen stays on disk until ShowCrashDialogIfNeeded has shown it.
         g_crashFlagText = seen;
         g_crashPending = true;
+        WriteFileAtomic(CrashSeenPath(), seen + "\r\n" + std::string(kSeenDeferred) + "\r\n");
         return;
     }
     g_reportRunsBack = 0;

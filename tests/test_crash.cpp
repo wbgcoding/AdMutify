@@ -85,6 +85,16 @@ TEST(crash_startup_plan_table) {
     CHECK(p.showSeenNow && !p.deferSeen && p.deferFlag);
 }
 
+TEST(crash_seen_report_counts_every_deferred_start) {
+    CHECK(CrashSeenRunsBack("") == 1);
+    CHECK(CrashSeenRunsBack("restored=0") == 1);
+    CHECK(CrashSeenRunsBack("restored=0\r\ndeferred=1\r\n") == 2);
+    CHECK(CrashSeenRunsBack("restored=0\r\ndeferred=1\r\n\r\ndeferred=1\r\n") == 3);
+    // The added lines keep the restore verdict readable.
+    CHECK(CrashFlagMeansNotRestored("restored=0\r\ndeferred=1\r\n"));
+    CHECK(!CrashFlagMeansNotRestored("restored=1\r\ndeferred=1\r\n"));
+}
+
 TEST(tail_before_last_start_table) {
     const std::string run1 =
         "2026-09-01 10:00:00.000 start version=1\r\n2026-09-01 10:00:01.000 state a\r\n2026-09-01 10:00:02.000 state b\r\n";
