@@ -411,6 +411,13 @@ TEST(settings_ensure_directory_edge_cases) {
     // Illegal characters and an empty path fail.
     CHECK(!EnsureDirectory(dir + L"\\bad|name"));
     CHECK(!EnsureDirectory(L""));
+    // A drive root always exists, although Windows refuses to create it.
+    wchar_t windows[MAX_PATH] = {};
+    CHECK(GetWindowsDirectoryW(windows, MAX_PATH) != 0);
+    CHECK(EnsureDirectory(std::wstring(windows, 2)));
+    // A file in the way is not a folder.
+    CHECK(WriteFileAtomic(dir + L"\\file.txt", "x"));
+    CHECK(!EnsureDirectory(dir + L"\\file.txt\\sub"));
     RemoveTree(dir);
 }
 

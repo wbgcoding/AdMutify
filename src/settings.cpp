@@ -343,6 +343,9 @@ bool ReadFileUtf8(const std::wstring& path, std::string& out) {
 bool EnsureDirectory(const std::wstring& path) {
     int r = SHCreateDirectoryExW(nullptr, path.c_str(), nullptr);
     if (r == ERROR_SUCCESS || r == ERROR_ALREADY_EXISTS || r == ERROR_FILE_EXISTS) return true;
+    // A drive root cannot be created ("access denied"), yet it is there. "E:" alone would mean the current folder.
+    const DWORD attrs = path.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW((path + L"\\").c_str());
+    if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY)) return true;
     // The shell call returns the error code without setting the thread's last error.
     SetLastError(static_cast<DWORD>(r));
     return false;
