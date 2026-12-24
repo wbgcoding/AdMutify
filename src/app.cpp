@@ -814,6 +814,8 @@ void CommitSettings(const Settings& s, bool replaceAll) {
     static bool hasQueued = false;
     static Settings queued;
     static bool queuedReplaceAll = false;
+    // Everything is shut down already; only a message box that was still open leads here.
+    if (g.closing) return;
     if (busy) {
         queued = s;
         queuedReplaceAll = queuedReplaceAll || replaceAll;
@@ -826,7 +828,9 @@ void CommitSettings(const Settings& s, bool replaceAll) {
         hasQueued = false;
         const bool all = queuedReplaceAll;
         queuedReplaceAll = false;
-        ApplyCommit(queued, all);
+        // A copy: a box in there runs the message loop, and the next queued change would overwrite it.
+        const Settings next = queued;
+        ApplyCommit(next, all);
     }
     busy = false;
 }
@@ -962,9 +966,10 @@ int RunApp(HINSTANCE inst, const AppOptions& options) {
         g.audio.Shutdown();
         Log("start_aborted reason=closed");
     } else {
+        // A leftover mute must not wait for the next ad only because the file was locked or the session did not answer
+        // just now. Before the start dialogs, which may stay open for long.
+        if (g.audio.StateUnread() || g.audio.PendingCount() > 0) StartRestoreRetry();
         StartRunning(inst, options, loaded);
-        // A leftover mute must not wait for the next ad only because the file was locked just now.
-        if (g.audio.StateUnread()) StartRestoreRetry();
     }
 
     MSG msg{};
