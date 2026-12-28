@@ -197,15 +197,34 @@ TEST_INTEGRATION(audio_changes_stop_while_crash_in_progress) {
     {
         AudioControl ac;
         ac.Init(nullptr);
+        // An unread state file makes a missing guard visible: Apply would read it and hold its record.
+        const std::wstring path = StatePath();
+        EnsureDirectory(DataDir());
+        SavedSession rec;
+        rec.deviceId = L"no-such-device";
+        rec.instanceId = L"i";
+        rec.sessionId = L"s";
+        FILETIME ft;
+        GetSystemTimeAsFileTime(&ft);
+        rec.savedAt = UnixFromFileTimeTicks((static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime);
+        CHECK(WriteFileAtomic(path, FormatStateFile({rec})));
+        HANDLE lock = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        CHECK(lock != INVALID_HANDLE_VALUE);
+        CHECK(ac.RestoreFromStateFile() == 0);
+        CloseHandle(lock);
+        CHECK(ac.StateUnread());
         SetCrashInProgressForTests(true);
         CHECK(CrashInProgress());
         CHECK(ac.Apply(Mode::Mute, 20) == 0);
         CHECK(ac.Restore() == 0);
         CHECK(ac.SwitchMode(Mode::Lower, 20) == 0);
         CHECK(ac.ChangeLevel(30) == 0);
+        CHECK(ac.StateUnread());
+        CHECK(ac.PendingCount() == 0);
         SetCrashInProgressForTests(false);
         CHECK(!CrashInProgress());
         ac.Shutdown();
+        DeleteFileW(path.c_str());
     }
     SetTargetProcessName(L"Spotify.exe");
 }
