@@ -122,12 +122,11 @@ TEST(strings_edges_tooltip_length_limits) {
     const std::wstring pair = std::wstring(116, L'x') + L"\xD83D\xDE00";
     const std::wstring cut = TooltipText(pair.c_str());
     CHECK(cut.size() == 127 && cut.back() == 0xDE00);
-    // Every real status text fits a tooltip in every language.
+    // Every real status text fits a tooltip uncut in every language; only the status ids reach the tray.
     for (Language lang : kLangs) {
-        for (int i = 0; i < static_cast<int>(StrId::Count); ++i) {
-            const std::wstring t = TooltipText(StrFor(lang, static_cast<StrId>(i)));
-            CHECK(t.size() <= 127);
-            CHECK(t.compare(0, 9, L"AdMutify\n") == 0);
+        for (int i = 0; i <= static_cast<int>(StrId::StatusDisabled); ++i) {
+            const std::wstring s = StrFor(lang, static_cast<StrId>(i));
+            CHECK(TooltipText(s.c_str()) == L"AdMutify\n" + s);
         }
     }
 }
