@@ -356,10 +356,10 @@ TEST(ad_music_settings_merge) {
     file.adMusicPath = L"F:\\from-file";
     Settings shown;
     Settings current = shown;
-    current.adMusic = AdMusic::Shuffle;
+    current.adMusic = AdMusic::File;
     current.adMusicVolume = 80;
     Settings out = MergeSettingsChange(file, shown, current);
-    CHECK(out.adMusic == AdMusic::Shuffle);
+    CHECK(out.adMusic == AdMusic::File);
     CHECK(out.adMusicVolume == 80);
     CHECK(out.adMusicPath == L"F:\\from-file");
     current = shown;
