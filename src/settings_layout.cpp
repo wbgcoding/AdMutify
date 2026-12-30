@@ -67,9 +67,8 @@ void ApplyWindowIcons() {
 }
 
 void MakeFonts() {
-    if (w.font) DeleteObject(w.font);
-    if (w.headFont) DeleteObject(w.headFont);
-    if (w.bigFont) DeleteObject(w.bigFont);
+    // The controls use the old fonts until they have the new ones.
+    const HFONT old[] = {w.font, w.headFont, w.bigFont};
     NONCLIENTMETRICSW ncm{};
     ncm.cbSize = sizeof(ncm);
     SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0, w.dpi);
@@ -94,6 +93,8 @@ void MakeFonts() {
         SendMessageW(w.tip, WM_SETFONT, reinterpret_cast<WPARAM>(w.font), TRUE);
         SendMessageW(w.tip, TTM_SETMAXTIPWIDTH, 0, Scale(320));
     }
+    for (HFONT font : old)
+        if (font) DeleteObject(font);
     // A new font resets the field height of the boxes.
     SetComboHeights();
 }
