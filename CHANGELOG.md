@@ -15,6 +15,11 @@ All notable changes to this project are documented here. The format follows Keep
 - Opened with the keyboard, the tray menu has the right size even if the mouse pointer is on a monitor with another scaling.
 - The tray icon stays sharp when the scaling of the screen changes while AdMutify runs.
 - Two changes made from the tray menu while a save error is showing are both kept.
+- Pressing a slider's thumb at its edge holds it; before, the value jumped by a step.
+- The arrow keys no longer move the focus from the switches onto the version number.
+- Choosing another music file starts in the right folder when the current one lies directly on a drive.
+- The ad count survives a damaged first line in its file.
+- The portable version leaves nothing behind in Task Manager's startup list when it replaces an older entry.
 - The left and right arrow keys open a choice box's menu instead of switching the language or the video reaction at once.
 - Your own music plays every track of a round once; before, a track could be skipped at the start of the next round.
 - Spotify no longer stays muted after a restart if the file with its saved volumes could not be read at first.

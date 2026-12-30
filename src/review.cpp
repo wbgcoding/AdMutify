@@ -341,6 +341,17 @@ void CALLBACK CloseMenuSoon(HWND, UINT, UINT_PTR id, DWORD) {
     EndMenu();
 }
 
+// Collapses the language box the way an accessibility client does, while its menu is open.
+bool g_droppedWhileOpen = false;
+
+void CALLBACK CollapseSoon(HWND, UINT, UINT_PTR id, DWORD) {
+    KillTimer(nullptr, id);
+    HWND combo = GetDlgItem(SettingsWindowHandle(), IDC_LANGUAGE);
+    g_menuSeen = FindOwnMenuWindow() != nullptr;
+    g_droppedWhileOpen = SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0) != 0;
+    SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
+}
+
 int RunComboKeysTest() {
     SetThemeOverride(1);
     Settings s;
@@ -376,6 +387,44 @@ int RunComboKeysTest() {
         if (!g_menuSeen) {
             Print(std::string(name) + " did not open the menu\n");
             ++failures;
+        }
+    }
+    g_menuSeen = false;
+    const UINT_PTR collapse = SetTimer(nullptr, 0, 400, &CollapseSoon);
+    // Should the menu stay open, this one ends it.
+    const UINT_PTR rescue = SetTimer(nullptr, 0, 1500, &CloseMenuSoon);
+    const ULONGLONG begin = GetTickCount64();
+    SendMessageW(combo, CB_SHOWDROPDOWN, TRUE, 0);
+    PumpFor(600);
+    KillTimer(nullptr, collapse);
+    KillTimer(nullptr, rescue);
+    if (!g_menuSeen || !g_droppedWhileOpen || GetTickCount64() - begin > 1300 || SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0)) {
+        Print("expand and collapse by message does not follow the menu\n");
+        ++failures;
+    }
+    // The arrow keys never reach the version, which has no label.
+    for (int id : {IDC_AUTOSTART, IDC_HIDETRAY, IDC_RESET, IDC_CLOSE})
+        for (BOOL back : {FALSE, TRUE})
+            if (GetNextDlgGroupItem(hwnd, GetDlgItem(hwnd, id), back) == GetDlgItem(hwnd, IDC_VERSION)) {
+                Print("an arrow key moves the focus to the version\n");
+                ++failures;
+            }
+    // A click on the edge of the drawn slider thumb holds it instead of paging.
+    HWND slider = GetDlgItem(hwnd, IDC_PERCENT);
+    SendMessageW(slider, TBM_SETPOS, TRUE, 50);
+    const LRESULT held = SendMessageW(slider, TBM_GETPOS, 0, 0);
+    RECT thumb{};
+    SendMessageW(slider, TBM_GETTHUMBRECT, 0, reinterpret_cast<LPARAM>(&thumb));
+    const int reach = MulDiv(9, static_cast<int>(GetDpiForWindow(hwnd)), 96);
+    for (int side : {-reach, reach}) {
+        const LPARAM at = MAKELPARAM((thumb.left + thumb.right) / 2 + side, (thumb.top + thumb.bottom) / 2);
+        SendMessageW(slider, WM_LBUTTONDOWN, MK_LBUTTON, at);
+        const LRESULT pressed = SendMessageW(slider, TBM_GETPOS, 0, 0);
+        SendMessageW(slider, WM_LBUTTONUP, 0, at);
+        if (pressed != held) {
+            Print("a click on the edge of the slider thumb moved it to " + std::to_string(pressed) + "\n");
+            ++failures;
+            SendMessageW(slider, TBM_SETPOS, TRUE, held);
         }
     }
     DestroyWindow(hwnd);
@@ -465,6 +514,18 @@ int RunPremiumShowTest() {
     if (GetFocus() != GetDlgItem(hwnd, IDC_MODE_LOWER)) {
         Print("the focus is not on the chosen mode\n");
         ++failures;
+    }
+    // The first change after the choices came in is as soft as any other.
+    if (settings_ui::MotionAllowed()) {
+        PostMessageW(GetDlgItem(hwnd, IDC_MODE_MUTE), BM_CLICK, 0, 0);
+        PumpFor(60);
+        if (!settings_ui::RowsMoving()) {
+            Print("the first change after Show settings jumps\n");
+            ++failures;
+        }
+        PumpFor(800);
+    } else {
+        Print("animations are off, the first change was not checked\n");
     }
     DestroyWindow(hwnd);
     PumpFor(100);

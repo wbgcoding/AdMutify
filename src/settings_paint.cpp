@@ -276,9 +276,11 @@ LRESULT CALLBACK ComboProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT_
             }
             break;
         case CB_SHOWDROPDOWN:
-            // Accessibility clients expand the box this way; open the menu once this call has returned.
+            // Accessibility clients expand and collapse the box this way; the menu opens once this call has returned.
             if (wParam) PostMessageW(h, kMsgOpenCombo, 0, 0);
+            else if (w.menuOpenId == GetDlgCtrlID(h)) EndMenu();
             return TRUE;
+        case CB_GETDROPPEDSTATE: return w.menuOpenId == GetDlgCtrlID(h);
         case kMsgOpenCombo: ShowComboMenu(h); return 0;
         case WM_WINDOWPOSCHANGED:
         case WM_SETFONT:
@@ -391,8 +393,8 @@ static SliderGeometry SliderGeometryOf(HWND h) {
     return g;
 }
 
-// A press on the drawn thumb is moved onto the real thumb, and the moves of that drag by the same offset, so the
-// whole circle grabs the thumb and the thumb then follows the mouse without a jump.
+// A press on the drawn thumb is moved to the middle of the real thumb, which is narrower than the circle, and the
+// moves of that drag by the same offset: the whole circle grabs the thumb, which then follows without a jump.
 static POINT g_sliderDragShift{};
 
 static LPARAM ShiftPoint(LPARAM lParam, POINT shift) {
@@ -475,8 +477,7 @@ LRESULT CALLBACK SliderProc(HWND h, UINT msg, WPARAM wParam, LPARAM lParam, UINT
         const float dy = GET_Y_LPARAM(lParam) - geo.y;
         g_sliderDragShift = {};
         if (dx * dx + dy * dy <= geo.d * geo.d / 4)
-            g_sliderDragShift = {geo.real.x - static_cast<LONG>(std::lround(geo.x)),
-                                 geo.real.y - static_cast<LONG>(std::lround(geo.y))};
+            g_sliderDragShift = {geo.real.x - GET_X_LPARAM(lParam), geo.real.y - GET_Y_LPARAM(lParam)};
         lParam = ShiftPoint(lParam, g_sliderDragShift);
     } else if ((msg == WM_MOUSEMOVE || msg == WM_LBUTTONUP) && GetCapture() == h) {
         lParam = ShiftPoint(lParam, g_sliderDragShift);

@@ -143,11 +143,12 @@ static void CreateControls() {
     MakeBuffered(L"STATIC", IDC_LANGUAGE_LABEL, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
     SetWindowSubclass(Make(L"COMBOBOX", IDC_LANGUAGE, CBS_DROPDOWNLIST | WS_VSCROLL | WS_GROUP | WS_TABSTOP),
                       ComboProc, 1, 0);
-    MakeBuffered(L"BUTTON", IDC_AUTOSTART, BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP);
+    MakeBuffered(L"BUTTON", IDC_AUTOSTART, BS_AUTOCHECKBOX | BS_MULTILINE | WS_GROUP | WS_TABSTOP);
     MakeBuffered(L"BUTTON", IDC_HIDETRAY, BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP);
-    // Selectable for copying, but no tab stop: it has no label, so keyboard focus there would read as an unnamed field.
-    Make(L"EDIT", IDC_VERSION, ES_READONLY | ES_CENTER | ES_AUTOHSCROLL);
-    SetWindowSubclass(Make(L"BUTTON", IDC_RESET, BS_OWNERDRAW | WS_TABSTOP), FlatButtonProc, 1, 0);
+    // Selectable for copying, but no tab stop and a group of its own, out of reach of the arrow keys: it has no label,
+    // so keyboard focus there would read as an unnamed field.
+    Make(L"EDIT", IDC_VERSION, ES_READONLY | ES_CENTER | ES_AUTOHSCROLL | WS_GROUP);
+    SetWindowSubclass(Make(L"BUTTON", IDC_RESET, BS_OWNERDRAW | WS_GROUP | WS_TABSTOP), FlatButtonProc, 1, 0);
     SetWindowSubclass(Make(L"BUTTON", IDC_CLOSE, BS_OWNERDRAW | WS_TABSTOP), FlatButtonProc, 1, 0);
 
     for (const SliderDef& slider : kSliders) {
