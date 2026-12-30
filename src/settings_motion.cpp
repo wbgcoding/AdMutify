@@ -220,7 +220,7 @@ void OnFrame() {
         w.toggleStart = 0;
         for (auto& [ctl, motion] : g_motions) motion.live = false;
         RowsFrame();
-        InvalidateRect(w.hwnd, nullptr, FALSE);
+        RedrawWindow(w.hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
         StopFrames();
         return;
     }
