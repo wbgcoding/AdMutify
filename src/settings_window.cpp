@@ -658,8 +658,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             // final one (WM_GETDPISCALEDSIZE), so Layout keeps it.
             // A tooltip that is showing keeps the size of the old scaling; it reopens on the next hover.
             if (w.tip) SendMessageW(w.tip, TTM_POP, 0, 0);
-            SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
-                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS);
+            // Minimized, it is laid out and sized when it comes back.
+            if (!IsIconic(hwnd))
+                SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
+                             SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS);
             ApplyWindowIcons();
             MakeFonts();
             Layout(Placement::Keep);
