@@ -59,6 +59,13 @@ bool DeleteRunValue(const wchar_t* name) {
     return rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND;
 }
 
+// Task Manager's choice belongs to the entry; without the entry it would only stay behind as a leftover.
+bool DeleteEntry(const wchar_t* name) {
+    if (!DeleteRunValue(name)) return false;
+    ClearTaskManagerChoice(name);
+    return true;
+}
+
 // True when the Run value `name` holds this exe's command.
 bool RunValueIsOurs(const wchar_t* name) {
     HKEY key = nullptr;
@@ -108,13 +115,11 @@ bool SetAutostart(bool enable) {
         if (rc == ERROR_SUCCESS) {
             ClearTaskManagerChoice(ValueName());
             // Migrate: the old shared name goes once the new entry is in place, but only if it is ours.
-            if (Portable() && RunValueIsOurs(kInstalledName)) DeleteRunValue(kInstalledName);
+            if (Portable() && RunValueIsOurs(kInstalledName)) DeleteEntry(kInstalledName);
         }
         return rc == ERROR_SUCCESS;
     }
-    bool ok = DeleteRunValue(ValueName());
-    // Task Manager's choice belongs to the entry; without the entry it would only stay behind as a leftover.
-    if (ok) ClearTaskManagerChoice(ValueName());
-    if (Portable() && RunValueIsOurs(kInstalledName)) ok = DeleteRunValue(kInstalledName) && ok;
+    bool ok = DeleteEntry(ValueName());
+    if (Portable() && RunValueIsOurs(kInstalledName)) ok = DeleteEntry(kInstalledName) && ok;
     return ok;
 }

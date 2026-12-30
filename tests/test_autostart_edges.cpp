@@ -151,6 +151,21 @@ TEST(autostart_edges_switching_off_is_safe_when_nothing_is_there) {
     End();
 }
 
+TEST(autostart_edges_portable_takes_the_old_task_manager_mark_along) {
+    const unsigned char off[12] = {0x03};
+    for (bool enable : {true, false}) {
+        Begin();
+        // The entry of an older portable build: installed name, this exe, switched off in Task Manager.
+        CHECK(SetAutostart(true));
+        CHECK(PutValue(kEdgeApproved, L"AdMutify", REG_BINARY, off, sizeof(off)));
+        SetAutostartPortableOverride(1);
+        CHECK(SetAutostart(enable));
+        CHECK(!HasValue(kEdgeKey, L"AdMutify"));
+        CHECK(!HasValue(kEdgeApproved, L"AdMutify"));
+        End();
+    }
+}
+
 TEST(autostart_edges_portable_leaves_foreign_installed_entry) {
     Begin();
     SetAutostartPortableOverride(1);
