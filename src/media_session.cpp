@@ -214,7 +214,12 @@ struct MediaSession::Impl {
         }
         // Prefer the system's current session when it is Spotify's.
         wmc::GlobalSystemMediaTransportControlsSession pick = spotify.front();
-        if (auto cur = manager.GetCurrentSession(); cur && IsSpotify(cur)) pick = cur;
+        // Another app's session that is just ending must not hide Spotify's.
+        try {
+            if (auto cur = manager.GetCurrentSession(); cur && IsSpotify(cur)) pick = cur;
+        } catch (const winrt::hresult_error& e) {
+            LogFailure(e.code());
+        }
         Publish(Read(pick));
     }
 
@@ -257,6 +262,8 @@ struct MediaSession::Impl {
                 LogFailure(static_cast<int32_t>(E_FAIL));
                 manager = nullptr;
             }
+            // No service, no track: an old one must not go on deciding about ads.
+            if (!manager) Publish(MediaTrack{});
             if (manager || WaitForSingleObject(stop, wait) != WAIT_TIMEOUT) break;
         }
 
