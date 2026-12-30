@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cwctype>
+#include <memory>
 #include <thread>
 
 #include "app_messages.h"
@@ -271,8 +272,18 @@ struct AdMusicPlayer::Impl {
         const std::wstring folder = path;
         try {
             std::thread([id, target, folder] {
-                auto* r = new ScanResult{id, ScanMusicFolder(folder)};
-                if (!PostMessageW(target, WM_APP_MUSIC, MAKEWPARAM(kEventScanDone, 0), reinterpret_cast<LPARAM>(r))) delete r;
+                // An exception leaving this thread would end the app; a scan that ran out of memory counts as empty.
+                try {
+                    auto r = std::make_unique<ScanResult>();
+                    r->id = id;
+                    try {
+                        r->files = ScanMusicFolder(folder);
+                    } catch (...) {
+                        Log("music scan_failed");
+                    }
+                    if (PostMessageW(target, WM_APP_MUSIC, MAKEWPARAM(kEventScanDone, 0), reinterpret_cast<LPARAM>(r.get()))) r.release();
+                } catch (...) {
+                }
             }).detach();
         } catch (...) {
             scanning = false;
