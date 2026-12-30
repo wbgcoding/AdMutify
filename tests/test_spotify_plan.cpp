@@ -80,6 +80,11 @@ TEST(premium_ad_watch_evidence_expires) {
     CHECK(!w.Observe(true, L"Lidl", 1000 + kPremiumAdWindowMs + 1));
     CHECK(w.Count() == 1);
     CHECK(w.Observe(true, L"Rewe", 1000 + kPremiumAdWindowMs + 2));
+    // The title counted before the window ended starts a new count too.
+    PremiumAdWatch again;
+    CHECK(!again.Observe(true, L"Zalando", 1000));
+    CHECK(!again.Observe(true, L"Zalando", 1000 + kPremiumAdWindowMs + 1));
+    CHECK(again.Observe(true, L"Lidl", 1000 + kPremiumAdWindowMs + 2));
     // Right at the edge of the window the second title still counts.
     PremiumAdWatch edge;
     CHECK(!edge.Observe(true, L"Zalando", 5000));
