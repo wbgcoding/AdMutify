@@ -523,6 +523,8 @@ void Shutdown(bool endSession = false) {
 
 void ShowTrayMenu(POINT pt) {
     UINT cmd = g.tray.ShowMenu(pt, g.settings.enabled, g.status);
+    // The menu runs the message loop: a sign-out may have shut everything down meanwhile.
+    if (g.closing) return;
     switch (cmd) {
         case IDM_TRAY_ENABLED: {
             Settings s = g.settings;
@@ -817,14 +819,15 @@ void CommitSettings(const Settings& s, bool replaceAll) {
     // Everything is shut down already; only a message box that was still open leads here.
     if (g.closing) return;
     if (busy) {
-        queued = s;
+        // A second change waiting here was made on the current settings too: only its own fields go on top of the first.
+        queued = hasQueued && !replaceAll ? ApplySettingsFields(queued, s, SettingsDiff(g.settings, s)) : s;
         queuedReplaceAll = queuedReplaceAll || replaceAll;
         hasQueued = true;
         return;
     }
     busy = true;
     ApplyCommit(s, replaceAll);
-    while (hasQueued) {
+    while (hasQueued && !g.closing) {
         hasQueued = false;
         const bool all = queuedReplaceAll;
         queuedReplaceAll = false;
