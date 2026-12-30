@@ -406,7 +406,7 @@ struct AudioControl::Impl {
             return out;
         }
         UINT n = 0;
-        coll->GetCount(&n);
+        if (FAILED(coll->GetCount(&n))) complete = false;
         for (UINT i = 0; i < n; ++i) {
             ComPtr<IMMDevice> dev;
             LPWSTR id = nullptr;
@@ -432,7 +432,8 @@ struct AudioControl::Impl {
     std::vector<SessionRef> SessionsOf(const DeviceRef& dev, bool spotifyOnly, bool capture = false, bool withIds = true) {
         std::vector<SessionRef> out;
         ComPtr<IAudioSessionEnumerator> se;
-        if (FAILED(dev.mgr->GetSessionEnumerator(&se))) {
+        int count = 0;
+        if (FAILED(dev.mgr->GetSessionEnumerator(&se)) || FAILED(se->GetCount(&count))) {
             if (capture) {
                 captureDirty = true;
                 captureRetryAt = GetTickCount64() + kCaptureRetryMs;
@@ -441,8 +442,6 @@ struct AudioControl::Impl {
             }
             return out;
         }
-        int count = 0;
-        se->GetCount(&count);
         for (int j = 0; j < count; ++j) {
             ComPtr<IAudioSessionControl> c;
             if (FAILED(se->GetSession(j, &c))) continue;
@@ -553,6 +552,8 @@ struct AudioControl::Impl {
             }
         }
         for (const SavedSession& p : pending) list.push_back(p);
+        // A mode switch under way: sessions the new mode has not taken over yet.
+        for (const SavedSession& h : held) list.push_back(h);
         list.insert(list.end(), extra.begin(), extra.end());
         bool ok = true;
         unsigned long err = 0;
