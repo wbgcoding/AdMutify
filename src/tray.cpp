@@ -214,7 +214,7 @@ static void FinishMenu(HMENU menu) {
     info.fMask = MIM_STYLE | MIM_BACKGROUND;
     info.dwStyle = MNS_NOCHECK;
     info.hbrBack = CreateSolidBrush(MenuBack());
-    SetMenuInfo(menu, &info);
+    if (!SetMenuInfo(menu, &info)) DeleteObject(info.hbrBack);
 }
 
 HMENU BuildTrayMenu(bool enabled, const std::wstring& status, UINT dpi) {
@@ -263,12 +263,21 @@ void Tray::Init(HWND hwnd, HINSTANCE inst, UINT_PTR retryTimer) {
     ReloadIcons();
 }
 
+HICON LoadTrayIcon(HINSTANCE inst, const wchar_t* name, UINT dpi) {
+    HICON icon = nullptr;
+    const int cx = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+    const int cy = GetSystemMetricsForDpi(SM_CYSMICON, dpi);
+    return SUCCEEDED(LoadIconWithScaleDown(inst, name, cx, cy, &icon)) ? icon : nullptr;
+}
+
 void Tray::ReloadIcons() {
+    // The notification area is on the primary monitor, which always holds the point 0,0. The plain system size would
+    // stay the one from the start of the program after a change of the scaling.
+    const UINT dpi = DpiAt(POINT{0, 0});
     // The tray set fills its square, unlike the app icon with its margin.
     const int ids[3] = {IDI_TRAY_ACTIVE, IDI_TRAY_MUTED, IDI_TRAY_OFF};
     for (int i = 0; i < 3; ++i) {
-        HICON icon = nullptr;
-        if (SUCCEEDED(LoadIconMetric(inst_, MAKEINTRESOURCEW(ids[i]), LIM_SMALL, &icon))) {
+        if (HICON icon = LoadTrayIcon(inst_, MAKEINTRESOURCEW(ids[i]), dpi)) {
             if (icons_[i]) DestroyIcon(icons_[i]);
             icons_[i] = icon;
         }

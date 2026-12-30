@@ -28,6 +28,8 @@ UINT TrackTrayMenu(HMENU menu, UINT flags, int x, int y, HWND owner);
 // WM_MEASUREITEM / WM_DRAWITEM handlers for the owner-drawn menu items; false when the item is not a menu item.
 bool TrayMenuMeasure(MEASUREITEMSTRUCT* mi);
 bool TrayMenuDraw(const DRAWITEMSTRUCT* di);
+// A small icon in the size for the given scaling; free it with DestroyIcon. Null when it cannot be loaded.
+HICON LoadTrayIcon(HINSTANCE inst, const wchar_t* name, UINT dpi);
 
 class Tray {
 public:

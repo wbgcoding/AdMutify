@@ -14,6 +14,9 @@
 #include "settings.h"
 #include "version.h"
 
+// The icon loader exists only in version 6 of the common controls, which the app asks for in its own manifest.
+#pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='amd64' publicKeyToken='6595b64144ccf1df' language='*'\"")
+
 static int g_failures = 0;
 static int g_checkFailuresInTest = 0;
 // Every failed check, repeated at the end so it stays readable after a long run scrolled it away.

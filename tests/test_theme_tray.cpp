@@ -313,6 +313,23 @@ TEST(tray_menu_measure_scales_with_text_and_dpi) {
 }
 
 // The tray menu follows the scaling it is built for, wherever the cursor is.
+// The size follows the scaling asked for, not the one the program started with.
+TEST(tray_icon_size_follows_the_given_dpi) {
+    const int sizes[][2] = {{96, 16}, {144, 24}, {192, 32}};
+    for (const auto& s : sizes) {
+        HICON icon = LoadTrayIcon(nullptr, IDI_APPLICATION, static_cast<UINT>(s[0]));
+        CHECK(icon != nullptr);
+        ICONINFO info{};
+        CHECK(GetIconInfo(icon, &info));
+        BITMAP bm{};
+        GetObjectW(info.hbmMask, sizeof(bm), &bm);
+        CHECK(bm.bmWidth == s[1]);
+        DeleteObject(info.hbmMask);
+        DeleteObject(info.hbmColor);
+        DestroyIcon(icon);
+    }
+}
+
 TEST(tray_menu_rows_follow_the_given_dpi) {
     HMENU small = BuildTrayMenu(true, L"Ad: muted", 96);
     MEASUREITEMSTRUCT a = MeasureOf(small, IDM_TRAY_SETTINGS);
