@@ -136,7 +136,8 @@ StatsParse ParseStats(std::string_view text, uint64_t& adsMuted) {
             checkOk = ParseHex16(val, check);
         }
     }
-    if (v2) {
+    // A damaged version line does not cost a count that is still intact.
+    if (v2 || (haveData && haveCheck)) {
         if (!haveData || !haveCheck || !dataOk || !checkOk) return StatsParse::Tampered;
         const uint64_t count = data ^ DataMask();
         if (CountCheck(count) != check) return StatsParse::Tampered;

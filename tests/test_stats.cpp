@@ -72,6 +72,15 @@ TEST(stats_v2_bom_and_layout_tolerance) {
     CHECK(v == 321);
 }
 
+TEST(stats_v2_survives_a_damaged_version_line) {
+    const std::string body = FormatStats(321).substr(std::string("version=2").size());
+    for (const char* version : {"", "version=", "version=x", "ver"}) {
+        uint64_t v = 99;
+        CHECK(ParseStats(version + body, v) == StatsParse::Ok);
+        CHECK(v == 321);
+    }
+}
+
 TEST(stats_v2_edit_is_tampered) {
     for (uint64_t n : {0ull, 1234ull, 18446744073709551615ull}) {
         const std::string f = FormatStats(n);
