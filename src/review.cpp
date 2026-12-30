@@ -189,8 +189,8 @@ bool ShootMenu(const std::wstring& id, const std::wstring& path) {
     const wchar_t* languages[kLanguageCount];
     languages[0] = Str(StrId::LangSystem);
     for (int i = 1; i < kLanguageCount; ++i) languages[i] = LanguageNativeName(kLanguageMenuOrder[i]);
-    HMENU menu = id == L"menu-lang" ? BuildChoiceMenu(languages, kLanguageCount, 1, 0, 0)
-                                    : BuildTrayMenu(enabled, status);
+    HMENU menu = id == L"menu-lang" ? BuildChoiceMenu(languages, kLanguageCount, 1, 0, GetDpiForWindow(owner))
+                                    : BuildTrayMenu(enabled, status, GetDpiForWindow(owner));
     g_menuShot = MenuShot{path, 0, false};
     SetTimer(owner, 1, g_menuHoldMs, nullptr);
     SetForegroundWindow(owner);

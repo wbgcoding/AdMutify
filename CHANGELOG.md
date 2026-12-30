@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows Keep
 - An installer started with `/PORTABLE=1` asks for the folder even if AdMutify is already installed.
 
 ### Fixed
+- Opened with the keyboard, the tray menu has the right size even if the mouse pointer is on a monitor with another scaling.
 - The left and right arrow keys open a choice box's menu instead of switching the language or the video reaction at once.
 - Your own music plays every track of a round once; before, a track could be skipped at the start of the next round.
 - Spotify no longer stays muted after a restart if the file with its saved volumes could not be read at first.

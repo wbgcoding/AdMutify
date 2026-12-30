@@ -18,10 +18,9 @@ enum TrayCommand : UINT {
 // Returns false when the functions are not available.
 bool ApplyMenuAppMode(int mode);
 
-// Builds the popup menu; free it with DestroyTrayMenu.
-HMENU BuildTrayMenu(bool enabled, const std::wstring& status);
-// Same look as the tray menu: one checkable item per entry, command ids 1..count. minWidth in pixels,
-// dpi 0 = the monitor under the cursor.
+// Builds the popup menu for the scaling of the monitor it opens on; free it with DestroyTrayMenu.
+HMENU BuildTrayMenu(bool enabled, const std::wstring& status, UINT dpi);
+// Same look as the tray menu: one checkable item per entry, command ids 1..count. minWidth in pixels.
 HMENU BuildChoiceMenu(const wchar_t* const* items, int count, int checked, int minWidth, UINT dpi);
 void DestroyTrayMenu(HMENU menu);
 // TrackPopupMenuEx with rounded Windows 11 corners on the menu window.

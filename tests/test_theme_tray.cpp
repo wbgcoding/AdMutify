@@ -221,7 +221,7 @@ TEST(theme_override_applies_without_a_refresh) {
 
 TEST(tray_menu_has_the_expected_items) {
     SetLanguage(Language::English);
-    HMENU menu = BuildTrayMenu(true, L"Ad: muted");
+    HMENU menu = BuildTrayMenu(true, L"Ad: muted", 96);
     CHECK(menu != nullptr);
     CHECK(GetMenuItemCount(menu) == 7);
     CHECK(ItemString(menu, IDM_TRAY_STATUS) == L"Ad: muted");
@@ -235,7 +235,7 @@ TEST(tray_menu_has_the_expected_items) {
     CHECK((ItemState(menu, IDM_TRAY_EXIT) & (MFS_GRAYED | MFS_CHECKED)) == 0);
     DestroyTrayMenu(menu);
 
-    menu = BuildTrayMenu(false, L"");
+    menu = BuildTrayMenu(false, L"", 96);
     CHECK((ItemState(menu, IDM_TRAY_ENABLED) & MFS_CHECKED) == 0);
     CHECK(ItemString(menu, IDM_TRAY_STATUS).empty());
     DestroyTrayMenu(menu);
@@ -243,10 +243,10 @@ TEST(tray_menu_has_the_expected_items) {
 
 TEST(tray_menu_keeps_long_and_odd_status_text) {
     const std::wstring longText(500, L'x');
-    HMENU menu = BuildTrayMenu(true, longText);
+    HMENU menu = BuildTrayMenu(true, longText, 96);
     CHECK(ItemString(menu, IDM_TRAY_STATUS).size() == 500);
     DestroyTrayMenu(menu);
-    menu = BuildTrayMenu(true, L"a & b\tc");
+    menu = BuildTrayMenu(true, L"a & b\tc", 96);
     CHECK(ItemString(menu, IDM_TRAY_STATUS) == L"a & b\tc");
     DestroyTrayMenu(menu);
 }
@@ -312,6 +312,21 @@ TEST(tray_menu_measure_scales_with_text_and_dpi) {
     DestroyTrayMenu(wide);
 }
 
+// The tray menu follows the scaling it is built for, wherever the cursor is.
+TEST(tray_menu_rows_follow_the_given_dpi) {
+    HMENU small = BuildTrayMenu(true, L"Ad: muted", 96);
+    MEASUREITEMSTRUCT a = MeasureOf(small, IDM_TRAY_SETTINGS);
+    CHECK(TrayMenuMeasure(&a));
+    DestroyTrayMenu(small);
+    HMENU big = BuildTrayMenu(true, L"Ad: muted", 192);
+    MEASUREITEMSTRUCT b = MeasureOf(big, IDM_TRAY_SETTINGS);
+    CHECK(TrayMenuMeasure(&b));
+    DestroyTrayMenu(big);
+    const int twice = 2 * static_cast<int>(a.itemHeight);
+    CHECK(a.itemHeight > 14);
+    CHECK(std::abs(static_cast<int>(b.itemHeight) - twice) <= 3);
+}
+
 TEST(tray_menu_draw_fills_the_item_background) {
     UseTheme(1);
     if (IsHighContrast()) {
@@ -368,7 +383,7 @@ TEST(tray_menu_draw_fills_the_item_background) {
 
 TEST(tray_menu_starts_with_the_status_line) {
     SetLanguage(Language::English);
-    HMENU menu = BuildTrayMenu(true, L"Ad: muted");
+    HMENU menu = BuildTrayMenu(true, L"Ad: muted", 96);
     // No ad count line: the greyed status is the first item.
     CHECK(GetMenuItemCount(menu) == 7);
     CHECK(GetMenuItemID(menu, 0) == IDM_TRAY_STATUS);

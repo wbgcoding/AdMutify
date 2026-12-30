@@ -60,14 +60,13 @@ COLORREF MenuLine() {
     return MenuDark() ? RGB(0x48, 0x48, 0x48) : RGB(0xE0, 0xE0, 0xE0);
 }
 
+UINT DpiAt(POINT pt) {
+    UINT dx = 96;
+    UINT dy = 96;
+    return SUCCEEDED(GetDpiForMonitor(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &dx, &dy)) ? dx : 96;
+}
+
 void PrepareMenuLook(UINT dpi, int minWidth) {
-    if (!dpi) {
-        POINT pt{};
-        GetCursorPos(&pt);
-        UINT dy = 96;
-        dpi = 96;
-        if (FAILED(GetDpiForMonitor(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &dpi, &dy))) dpi = 96;
-    }
     g_look.dpi = dpi;
     g_look.minWidth = minWidth;
     NONCLIENTMETRICSW ncm{};
@@ -218,8 +217,8 @@ static void FinishMenu(HMENU menu) {
     SetMenuInfo(menu, &info);
 }
 
-HMENU BuildTrayMenu(bool enabled, const std::wstring& status) {
-    PrepareMenuLook(0, 0);
+HMENU BuildTrayMenu(bool enabled, const std::wstring& status, UINT dpi) {
+    PrepareMenuLook(dpi, 0);
     HMENU menu = CreatePopupMenu();
     AddItem(menu, IDM_TRAY_STATUS, status.c_str(), MFS_GRAYED);
     AddSeparator(menu);
@@ -371,7 +370,8 @@ void Tray::Update(TrayIconKind kind, const std::wstring& tooltip) {
 }
 
 UINT Tray::ShowMenu(POINT pt, bool enabled, const std::wstring& status) {
-    HMENU menu = BuildTrayMenu(enabled, status);
+    // The menu opens at the icon; opened by keyboard, the cursor may be on a monitor with another scaling.
+    HMENU menu = BuildTrayMenu(enabled, status, DpiAt(pt));
     SetForegroundWindow(hwnd_);
     UINT cmd = TrackTrayMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN, pt.x, pt.y, hwnd_);
     DestroyTrayMenu(menu);
