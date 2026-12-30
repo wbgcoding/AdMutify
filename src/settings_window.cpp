@@ -385,7 +385,9 @@ static std::wstring PickMusicPath(AdMusic mode, const std::wstring& current) {
     const DWORD startAttr = start.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(start.c_str());
     if (!start.empty() && (startAttr == INVALID_FILE_ATTRIBUTES || !(startAttr & FILE_ATTRIBUTE_DIRECTORY))) {
         const size_t slash = start.find_last_of(L"\\/");
-        start = slash == std::wstring::npos ? std::wstring() : start.substr(0, slash);
+        // "C:" alone would mean the current folder of that drive, not its root.
+        const bool root = slash == 2 && start[1] == L':';
+        start = slash == std::wstring::npos ? std::wstring() : start.substr(0, root ? slash + 1 : slash);
     }
     IShellItem* item = nullptr;
     if (!start.empty() && GetFileAttributesW(start.c_str()) != INVALID_FILE_ATTRIBUTES &&
