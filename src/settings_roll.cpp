@@ -72,6 +72,8 @@ struct State {
     Picture content;
     Cover rows;
     Cover levelCover;
+    // All ad choices are coming in as one group; another change is not a continuation of that.
+    bool expanding = false;
     // The window is being resized for the next frame: the strip it gains is filled at once.
     bool resizing = false;
 };
@@ -273,7 +275,7 @@ bool BeginRows(const RowsShape& wanted, bool allowed) {
     const RowsShape old = g_last;
     g_last = wanted;
     RowsShape next = wanted;
-    if (!allowed || !MotionAllowed() || !OnlyRowsDiffer(old, next)) {
+    if (!allowed || !MotionAllowed() || (g.active && g.expanding) || !OnlyRowsDiffer(old, next)) {
         ClearRows();
         return false;
     }
@@ -287,8 +289,7 @@ bool BeginRows(const RowsShape& wanted, bool allowed) {
         // All ad choices come in as one group. Its start makes up for a hint that needs fewer lines now.
         next.groups[0] = {next.choicesTop, next.choicesHeight, true};
         expandFrom = static_cast<float>(std::clamp(old.height - (next.height - next.choicesHeight), 0, next.choicesHeight));
-        // The next change is not a continuation of this one.
-        g_last.width = 0;
+        g.expanding = true;
     }
     Picture before;
     auto needBefore = [&] { return before || DrawContent(before, w.shownCards, old.width, old.height); };
@@ -416,6 +417,7 @@ void FinishRows() {
 
 void ClearRows() {
     g.active = false;
+    g.expanding = false;
     for (Cover* cover : {&g.rows, &g.levelCover}) {
         const HWND h = cover->hwnd;
         cover->hwnd = nullptr;
