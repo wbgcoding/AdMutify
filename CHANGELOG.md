@@ -2,47 +2,30 @@
 
 All notable changes to this project are documented here. The format follows Keep a Changelog; versions follow semantic versioning.
 
-## [Unreleased]
+## [1.5.0] - 2026-12-31
 
 ### Changed
-- Buttons, choice boxes, sliders, check boxes and the on/off switch change softly under the mouse and when clicked: check marks draw themselves, the arrow of an open box turns, and changed texts roll or fade over. Everything changes at once when Windows animations are off.
-- Extra rows, such as the ones for your own music, roll open and shut, and the window grows and shrinks along with them.
-- All soft changes run at the refresh rate of the screen, so they stay even on fast monitors too.
+- Buttons, choice boxes, sliders, check boxes and the on/off switch change softly under the mouse and when clicked. Extra rows, such as the ones for your own music, roll open and shut together with the window. Everything runs at the refresh rate of the screen and changes at once when Windows animations are off.
 - When both the installed and the portable version start with Windows, the second one no longer opens the settings window at sign-in.
 - An installer started with `/PORTABLE=1` asks for the folder even if AdMutify is already installed.
 
 ### Fixed
-- Opened with the keyboard, the tray menu has the right size even if the mouse pointer is on a monitor with another scaling.
-- The tray icon stays sharp when the scaling of the screen changes while AdMutify runs.
-- Two changes made from the tray menu while a save error is showing are both kept.
+- Spotify gets its volume back more reliably: after a crash while AdMutify switches from muting to lowering, after a restart where the saved volumes could not be read at first, and when you change Spotify's volume by hand right before or during the switch.
+- A podcast you started again yourself is no longer paused if AdMutify crashes.
+- Song and ad details from Windows come back by themselves after the Windows media service was restarted.
+- Your own music plays every track of a round once, and choosing another file starts in the right folder when the current one lies directly on a drive.
+- The tray menu and the tray icon have the right size on monitors with different scaling.
+- The settings window no longer flickers when texts, rows or the language change, and no faint lines of old borders stay behind.
 - Pressing a slider's thumb at its edge holds it; before, the value jumped by a step.
-- The arrow keys no longer move the focus from the switches onto the version number.
-- Choosing another music file starts in the right folder when the current one lies directly on a drive.
-- The ad count survives a damaged first line in its file.
-- The portable version leaves nothing behind in Task Manager's startup list when it replaces an older entry.
-- The left and right arrow keys open a choice box's menu instead of switching the language or the video reaction at once.
-- Your own music plays every track of a round once; before, a track could be skipped at the start of the next round.
-- Spotify no longer stays muted after a restart if the file with its saved volumes could not be read at first.
-- The portable version saves its settings when it lies directly on a drive such as `E:\`.
+- The arrow keys open a choice box's menu instead of switching its value at once, and no longer move the focus onto the version number.
 - Screen readers name the on/off switch and the sliders.
-- Exiting from the tray menu also closes the note about a folder without music.
-- A crash report shown later carries the log lines of the run that crashed.
-- The focus frame around the on/off switch is round at its ends, without small spikes.
-- The ad counter no longer shows the new number for a moment before it rolls in.
-- When extra rows have rolled open or shut, the buttons and rows below no longer flash at the end.
-- Labels, check boxes and choices no longer flicker when they change or when the language is switched.
 - The hint for "Without tray icon" also shows while the option is greyed out.
-- An installer that needs AdMutify closed no longer leaves Spotify paused.
-- An installer for all users notices AdMutify running in another user's session, also when that user is no administrator.
+- Two changes made from the tray menu while a save error is showing are both kept, and the ad count survives a damaged first line in its file.
+- The portable version saves its settings when it lies directly on a drive such as `E:\`, and leaves nothing behind in Task Manager's startup list when it replaces an older entry.
+- Setup and uninstaller notice AdMutify running in another user's session and leave the installation as it is if they have to stop. Spotify no longer stays paused when they close AdMutify.
 - An update without questions keeps the tray icon hidden if you chose that, and a portable installation next to a newer installed version is no longer refused.
 - The uninstaller names both folders it would delete: settings and logs.
-- No faint line of a card's old border stays behind when rows appear or disappear.
-- Spotify gets its volume back at the next start even if AdMutify crashes in the short moment between muting and lowering.
-- Unmuting Spotify by hand in the moment AdMutify switches from muting to lowering no longer leaves it quieter than before.
-- Song and ad details from Windows come back by themselves after the Windows media service was restarted.
-- A podcast you started again yourself is no longer paused if AdMutify crashes.
-- Older log files are kept while another program holds the current one open.
-- If the setup or the uninstaller stops because AdMutify runs in another user's session, nothing is changed; the setup starts the copy it had closed again.
+- A crash report shown later carries the log lines of the run that crashed, and older log files are kept while another program holds one of them open.
 
 ## [1.4.0] - 2026-12-23
 
