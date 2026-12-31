@@ -66,6 +66,37 @@ TEST(log_rollover_keeps_old_logs_while_the_log_is_held) {
     CleanLogs();
 }
 
+// The same for a held older log: nothing moves and nothing is lost.
+TEST(log_rollover_waits_while_an_older_log_is_held) {
+    CleanLogs();
+    const std::wstring base = LogDir() + L"\\admutify.log";
+    EnsureDirectory(LogDir());
+    for (const wchar_t* suffix : {L".1", L".2"}) {
+        CHECK(WriteFileAtomic(base, std::string(1100, 'x') + "\r\n"));
+        CHECK(WriteFileAtomic(base + L".1", "one"));
+        CHECK(WriteFileAtomic(base + L".2", "two"));
+        CHECK(WriteFileAtomic(base + L".3", "three"));
+        HANDLE held = CreateFileW((base + suffix).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                  OPEN_EXISTING, 0, nullptr);
+        CHECK(held != INVALID_HANDLE_VALUE);
+        SetLogLimitForTests(1024);
+        Log("first");
+        Log("second");
+        std::string data;
+        CHECK(ReadFileUtf8(base + L".1", data) && data == "one");
+        CHECK(ReadFileUtf8(base + L".2", data) && data == "two");
+        CHECK(ReadFileUtf8(base + L".3", data) && data == "three");
+        CHECK(!Exists(base + L".new"));
+        CHECK(ReadFileUtf8(base, data) && data.find("second") != std::string::npos);
+        CloseHandle(held);
+        Log("third");
+        SetLogLimitForTests(0);
+        CHECK(ReadFileUtf8(base + L".1", data) && data.find("second") != std::string::npos);
+        CHECK(ReadFileUtf8(base + L".3", data) && data == "two");
+    }
+    CleanLogs();
+}
+
 TEST(log_last_lines) {
     CleanLogs();
     for (int i = 0; i < 80; ++i) Log("line %d", i);

@@ -57,9 +57,20 @@ std::wstring LogFilePath(int index) {
     return p;
 }
 
+// False while another program holds the file in a way that forbids moving it.
+bool CanMove(const std::wstring& path) {
+    HANDLE h = CreateFileW(path.c_str(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_FILE_NOT_FOUND;
+    CloseHandle(h);
+    return true;
+}
+
 void RotateLogs() {
-    // Keeps admutify.log plus .1 to .3. The full log moves away first: while another program holds it, the older ones
-    // must not shift out one by one.
+    // Keeps admutify.log plus .1 to .3. While another program holds one of them, none moves: a chain that stops half way
+    // would lose a log. The full log moves away first for the same reason.
+    for (int i = 1; i < kLogFiles; ++i)
+        if (!CanMove(LogFilePath(i))) return;
     const std::wstring moved = LogFilePath(0) + L".new";
     if (!MoveFileExW(LogFilePath(0).c_str(), moved.c_str(), MOVEFILE_REPLACE_EXISTING)) return;
     DeleteFileW(LogFilePath(kLogFiles - 1).c_str());
