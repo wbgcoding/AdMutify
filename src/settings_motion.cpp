@@ -241,8 +241,15 @@ void OnFrame() {
         if (now - w.toggleStart >= kToggleMs) w.toggleStart = 0;
         DrawFrame(Ctl(IDC_ENABLED));
     }
-    // Its paint ends the roll.
-    if (w.countRollStart) DrawFrame(Ctl(IDC_ADS_COUNT));
+    if (w.countRollStart) {
+        // Its paint ends the roll; the time limit covers a counter Windows sends no paint message.
+        const ULONGLONG limit = kRollMs + kRollStaggerMs * std::max(w.countText.size(), w.countFrom.size());
+        if (now - w.countRollStart >= limit) {
+            w.countRollStart = 0;
+            w.countFrom.clear();
+        }
+        DrawFrame(Ctl(IDC_ADS_COUNT));
+    }
     bool more = RowsFrame() || w.toggleStart || w.countRollStart;
     for (const auto& [ctl, motion] : g_motions) more = more || motion.live;
     if (!more) StopFrames();
