@@ -6,9 +6,11 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/**"
+      - ".github/zizmor-requirements.txt"
   pull_request:
     paths:
       - ".github/workflows/**"
+      - ".github/zizmor-requirements.txt"
 
 permissions: {}
 
