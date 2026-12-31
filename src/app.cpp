@@ -13,6 +13,7 @@
 #include "crash.h"
 #include "media_detector.h"
 #include "media_session.h"
+#include "reaction.h"
 #include "settings_window.h"
 #include "spotify_plan.h"
 #include "spotify_watch.h"
@@ -46,7 +47,6 @@ constexpr int kMaxRestoreRetries = 15;
 constexpr UINT kMediaPollMs = 500;
 constexpr uint64_t kApplyRetryMs = 1000;
 constexpr int kMaxProbes = 5;
-enum class Reason { None, Ad, Media };
 
 struct App {
     HWND hwnd = nullptr;
@@ -381,20 +381,10 @@ void ReevaluateOnce() {
     // The play/pause send pumps messages: Windows may have ended the session meanwhile (Shutdown ran nested).
     if (g.closing) return;
     if (!g.media.Active()) g.mediaDeclined = false;
-    // An ad wins over video playback.
-    Reason want = Reason::None;
-    Mode wantMode = AudioModeFor(g.settings.mode);
-    int wantPercent = g.settings.lowerPercent;
-    if (g.settings.enabled) {
-        if (after == AdState::Ad) {
-            want = Reason::Ad;
-        } else if ((g.settings.media == MediaMode::Lower || g.settings.media == MediaMode::Mute) && g.media.Active() &&
-                   !g.mediaDeclined) {
-            want = Reason::Media;
-            wantMode = g.settings.media == MediaMode::Mute ? Mode::Mute : Mode::Lower;
-            wantPercent = g.settings.mediaPercent;
-        }
-    }
+    const Reaction reaction = ChooseReaction(g.settings, after, g.media.Active(), g.mediaDeclined);
+    const Reason want = reaction.reason;
+    const Mode wantMode = reaction.mode;
+    const int wantPercent = reaction.percent;
     // Turning Spotify back up during a video says nothing about the ad that follows: the ad is muted all the same,
     // and what the user set comes back after it.
     const bool adOverUserChange = g.applied && g.appliedReason == Reason::Media && want == Reason::Ad && g.audio.ForgetUserChanges() > 0;
