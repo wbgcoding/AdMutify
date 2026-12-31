@@ -1105,8 +1105,15 @@ int AudioControl::ChangeLevel(int percent) {
     };
     std::vector<Item> items;
     for (auto& e : impl_->entries) {
-        if (!e->applied || e->appliedMode != Mode::Lower || e->ev->userChanged) continue;
-        if (CompareApplied(e->vol.Get(), Mode::Lower, e->appliedVolume) == Cur::Changed) continue;
+        if (!e->applied || e->appliedMode != Mode::Lower) continue;
+        // What the session reads now decides, like in RestoreEntries: the report of a change made before the ad can
+        // arrive late. The flag goes down before the read, so a change after it is seen again.
+        const bool flagged = e->ev->userChanged.exchange(false);
+        const Cur cur = CompareApplied(e->vol.Get(), Mode::Lower, e->appliedVolume);
+        if (cur == Cur::Changed || (cur == Cur::Unreadable && flagged)) {
+            e->ev->userChanged = true;
+            continue;
+        }
         items.push_back({e.get(), e->appliedVolume});
     }
     if (items.empty()) return 0;
@@ -1123,7 +1130,8 @@ int AudioControl::ChangeLevel(int percent) {
         // Expected before the write so the change callback it triggers is not taken for the user.
         e->ev->Expect(Mode::Lower, e->oldMute != FALSE, e->appliedVolume, true);
         // The user moved the slider since the check above: their value stays, nothing is written.
-        bool wrote = !e->ev->userChanged && SUCCEEDED(e->vol->SetMasterVolume(e->appliedVolume, &kAdMutifyEventContext));
+        bool wrote = CompareApplied(e->vol.Get(), Mode::Lower, it.previous) != Cur::Changed &&
+                     SUCCEEDED(e->vol->SetMasterVolume(e->appliedVolume, &kAdMutifyEventContext));
         // The old level is no longer AdMutify's: found there later, it is the user's choice.
         if (wrote) impl_->SetSlotLevel(*e, e->appliedVolume, e->appliedVolume);
         if (wrote && !e->ev->userChanged) {
@@ -1298,9 +1306,10 @@ bool AudioControl::RestoreUnsafe() {
         CrashSlot& s = impl_->slots[i];
         ISimpleAudioVolume* vol = std::atomic_ref<ISimpleAudioVolume*>(s.vol).load();
         if (!vol) continue;
-        if (s.ev && s.ev->userChanged) continue;
-        // Write only while the session still reads what AdMutify applied: a late user change has no callback yet.
+        // Write only while the session still reads what AdMutify applied. The callback's verdict can be late in both
+        // directions, so it only counts for a session that cannot be read.
         Cur cur = CompareApplied(vol, s.mode, s.appliedVolume);
+        if (cur == Cur::Unreadable && s.ev && s.ev->userChanged) continue;
         if (cur == Cur::Changed && s.mode == Mode::Lower) cur = CompareApplied(vol, s.mode, s.previousVolume);
         if (cur == Cur::Changed) continue;
         HRESULT hr = s.mode == Mode::Mute ? vol->SetMute(s.mute, &kAdMutifyEventContext)

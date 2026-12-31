@@ -532,6 +532,27 @@ TEST(audio_change_level_moves_only_what_is_lowered) {
     });
 }
 
+// Windows can report a volume the user set just before the ad only after AdMutify has lowered it. That late report is no
+// new choice: the level change and the restore after a crash still work.
+TEST(audio_late_report_of_an_older_change_is_ignored) {
+    WithLiveSession(0.8f, [](AudioControl& ac, SilentStream& s) {
+        int levelMissed = 0;
+        int restoreMissed = 0;
+        for (int i = 0; i < 60; ++i) {
+            for (float v : {0.5f, 0.6f, 0.7f, 0.8f}) s.vol->SetMasterVolume(v, nullptr);
+            CHECK(ac.Apply(Mode::Lower, 20) >= 1);
+            Sleep(5);
+            ac.ChangeLevel(50);
+            if (!s.VolumeIs(0.4f)) ++levelMissed;
+            RestoreAudioUnsafe();
+            if (!s.VolumeIs(0.8f)) ++restoreMissed;
+            ac.Restore();
+        }
+        CHECK(levelMissed == 0);
+        CHECK(restoreMissed == 0);
+    });
+}
+
 TEST(audio_audible_needs_more_than_an_open_stream) {
     WithLiveSession(1.0f, [](AudioControl& ac, SilentStream&) {
         CHECK(ac.IsSpotifyAudioActive());
